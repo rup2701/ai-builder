@@ -19,5 +19,8 @@ out += `export const LOCAL_EXAMPLE_BRIEF = ${JSON.stringify(localExample)};\nexp
 // The showcase pack's closed direction lists (pairings, motifs, hero kinds, signatures), which the design brief's choices are checked against (APP-42).
 const direction = JSON.stringify(JSON.parse(await read("product-showcase", "direction.json")), null, 2);
 out += `export const SHOWCASE_DIRECTION_JSON = ${JSON.stringify(direction)};\n`;
+// The bento table of the showcase look.md as grid cells (layout.json), for the style tile (APP-42). look.md stays the rule for the build.
+const layout = JSON.stringify(JSON.parse(await read("product-showcase", "layout.json")), null, 2);
+out += `export const SHOWCASE_LAYOUT_JSON = ${JSON.stringify(layout)};\n`;
 await writeFile(path.resolve("src/lib/builder/site-pack.generated.ts"), out);
 console.log(`Synced the site, product-showcase and local-business packs from ${runner}`);

@@ -3,7 +3,8 @@
  * not the renderer's inputs, so a renderer bug that leaks a word, drops a Sample mark or adds a color is caught.
  *
  *   1. Every visible word is sourced: the brief's wording, a field from the design brief's sample card or placeholders, a
- *      fixed template word, a marked placeholder, or a step's ordinal. Nothing else.
+ *      fixed template word, a marked placeholder (owner to supply, or a block the tile does not draw), or a step's ordinal.
+ *      Nothing else.
  *   2. Every sample card carries a visible Sample mark, and the Concept preview caption is there.
  *   3. One accent: every color is a neutral of the token set or within 15 degrees of the accent's hue (OKLCH).
  *   4. The headlines use the weight the pairing gives; nothing else goes above 700, except the oversized numerals.
@@ -13,14 +14,18 @@
  *      Changelog, Security, from the pack's default footer).
  *   7. Every plan card shows its name and a price (the price as text, or a marked placeholder), never a blank.
  *
+ * Besides the checks, skipped lists the blocks the brief asked for that the tile shows only as a placeholder (data-skipped),
+ * so the Tiles view can name them.
+ *
  * Pure: no browser, no network.
  */
 import { DIRECTION } from "./design-brief";
 import { hexToOklch, hueDistance, neutralColors, TONE_DISPLAY, type DesignTokens } from "./design-tokens";
-import { CAPTION, HIDDEN_FOOTER_LINKS, PLACEHOLDER, SAMPLE, TEMPLATE_WORDS } from "./style-tile";
+import { CAPTION, HIDDEN_FOOTER_LINKS, PLACEHOLDER, SAMPLE, SKIPPED, TEMPLATE_WORDS } from "./style-tile";
 
 export type TileCheck = { id: 1 | 2 | 3 | 4 | 5 | 6 | 7; name: string; ok: boolean; detail: string };
-export type TileChecks = { ok: boolean; checks: TileCheck[] };
+/** skipped is missing on tiles saved before template 7. */
+export type TileChecks = { ok: boolean; checks: TileCheck[]; skipped?: string[] };
 
 // ---- a small HTML reader, enough for the page the renderer writes ----
 
@@ -129,7 +134,7 @@ export function checkWords(root: El, sources: string[]): TileCheck {
   const bad: string[] = [];
   for (const { text, parent } of visibleText(root)) {
     const n = norm(text);
-    if (fixed.has(n) || PLACEHOLDER.test(text)) continue;
+    if (fixed.has(n) || PLACEHOLDER.test(text) || SKIPPED.test(text)) continue;
     if ("data-ordinal" in parent.attrs && /^\d{1,2}$/.test(text)) continue;
     if (src.some((s) => s.includes(n))) continue;
     bad.push(text);
@@ -244,5 +249,6 @@ export function checkTile(html: string, sources: string[], t: DesignTokens, brie
   const root = parseHtml(html);
   const css = cssOf(root);
   const checks = [checkWords(root, sources), checkSamples(root, t.direction.heroKind), checkOneAccent(css, html, t), checkWeights(css, t), checkPhoneWidth(css), checkFooter(root, briefLabels), checkPlans(root)];
-  return { ok: checks.every((c) => c.ok), checks };
+  const skipped = els(root).filter((e) => "data-skipped" in e.attrs).map((e) => e.attrs["data-skipped"]);
+  return { ok: checks.every((c) => c.ok), checks, skipped };
 }

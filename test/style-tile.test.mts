@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { DesignBrief } from "../src/lib/builder/design-brief";
 import { contrast, designTokens, hexToOklch, hueDistance, neutralHueFor, NEAR_BLACK, parseHex, WHITE } from "../src/lib/builder/design-tokens";
-import { BIG_CARD_MIN, briefFooterLabels, CAPTION, footerLinks, HIDDEN_FOOTER_LINKS, INDICATIVE, renderTile, testimonialsOff, tileSources } from "../src/lib/builder/style-tile";
+import { BENTO, bentoCells, briefFooterLabels, CAPTION, footerLinks, HIDDEN_FOOTER_LINKS, INDICATIVE, renderTile, skippedText, testimonialsOff, tileSources, TILE_TEMPLATE_VERSION } from "../src/lib/builder/style-tile";
 import { checkTile, cssOf, parseCss, parseHtml } from "../src/lib/builder/tile-checks";
 
 const G = JSON.parse(readFileSync(new URL("./fixtures/gwins-design-brief.json", import.meta.url), "utf8")) as { brief: Record<string, any>; savedDesignBrief: DesignBrief };
@@ -131,8 +131,8 @@ const failing = (r: ReturnType<typeof draw>["result"]) => r.checks.filter((c) =>
 // 7. The CSS reader sees the phone layout as a container query.
 {
   const { containers } = parseCss(cssOf(parseHtml(draw().html)));
-  assert.deepEqual(containers, ["tile (max-width: 640px)", "tile (max-width: 1100px)"]);
-  ok("the phone layout is a container query on the tile");
+  assert.deepEqual(containers, ["tile (max-width: 640px)", "tile (min-width: 641px)"]);
+  ok("the phone layout is a container query on the tile, and the bento's grid places apply above it");
 }
 
 // 10. Icons: the brief's names, a keyword match for others, a spark for the rest; outline only, colored by the page.
@@ -187,30 +187,73 @@ const failing = (r: ReturnType<typeof draw>["result"]) => r.checks.filter((c) =>
   ok("the footer shows the brief's links only, without the pack's About, Docs, Changelog and Security");
 }
 
-// 9. Feature cards open with the brief's icon, and numerals stay in How it works; the large card is used only when it has enough to say.
+// 9. The benefits bento follows the pack's table by card count (layout.json), icons have no box, numerals stay in How it works, the closing block is plain.
 {
-  const { html } = draw();
-  assert.doesNotMatch(html, /class="icon"/);
-  assert.match(html, /<span class="card-icon"><svg [^>]*>.*?<\/svg><\/span><h3>Every pick, every sport/, "features open with an icon");
+  const { html, result } = draw();
+  assert.deepEqual(failing(result), [], "GWins passes every check");
+  const cssText = cssOf(parseHtml(html));
+  // GWins has four benefits and a short first card (66 characters): it still gets the pack's bento, as the build drew it.
+  assert.match(html, /<div class="grid bento n4"><div class="card big" data-bento-size="large">/, "GWins gets the bento, first card large");
+  assert.deepEqual([...html.matchAll(/data-bento-size="(\w+)"/g)].map((m) => m[1]), ["large", "wide", "small", "small"], "four cards: large, wide second, two small");
+  // The table by count, read from layout.json: sizes in order, and the grid places written into the CSS for desktop only.
+  const sizes = Object.fromEntries(Object.entries(BENTO).map(([k, v]) => [k, v.map((c) => c.size)]));
+  assert.deepEqual(sizes, {
+    1: ["full"], 2: ["wide", "wide"], 3: ["large", "wide", "wide"], 4: ["large", "wide", "small", "small"],
+    5: ["large", "small", "small", "small", "small"], 6: ["large", "wide", "small", "small", "wide", "wide"],
+  });
+  assert.equal(bentoCells(7), null, "no layout for seven");
+  assert.match(cssText, /\.grid\.bento\.n4>\.card:nth-child\(2\)\{grid-column:3 \/ span 2;grid-row:1 \/ span 1\}/, "the wide card sits top right with four cards");
+  assert.match(cssText, /\.grid\.bento\.n6>\.card:nth-child\(5\)\{grid-column:1 \/ span 2;grid-row:3 \/ span 1\}/, "six cards end with two wide cards on a third row");
+  assert.ok(parseCss(cssText).rules.filter((r) => /\.grid\.bento\.n\d>/.test(r.selector)).every((r) => r.inContainer), "grid places apply on desktop only; a phone shows one column");
+  for (const count of [1, 2, 3, 4, 5, 6]) {
+    const b = clone(BRIEF);
+    const bento = b.blocks.find((x: any) => x.type === "benefits_bento");
+    bento.items = Array.from({ length: count }, (_, i) => ({ ...bento.items[i % bento.items.length] }));
+    const d = draw(DB, b);
+    assert.match(d.html, new RegExp(`<div class="grid bento n${count}">`), `${count} cards draw a bento`);
+    assert.deepEqual([...d.html.matchAll(/data-bento-size="(\w+)"/g)].map((m) => m[1]), sizes[count], `${count} cards follow the table`);
+    assert.deepEqual(failing(d.result), [], `${count} cards pass every check`);
+  }
+  const seven = clone(BRIEF);
+  const sb = seven.blocks.find((x: any) => x.type === "benefits_bento");
+  sb.items = Array.from({ length: 7 }, (_, i) => ({ ...sb.items[i % sb.items.length] }));
+  assert.match(draw(DB, seven).html, /<div class="grid cols-3">/, "more than six cards fall back to equal cards");
+  // Icons: one per card, from the brief, with no tile or box behind it; 32 px, 40 px on the large card.
+  assert.equal(html.match(/<span class="card-icon" data-icon><svg /g)?.length, 4);
+  assert.match(html, /<span class="card-icon" data-icon><svg [^>]*>.*?<\/svg><\/span><h3>Every pick, every sport/, "features open with an icon");
+  const icon = parseCss(cssText).rules.find((r) => r.selector === ".card-icon")!;
+  assert.ok(!("background" in icon.decls) && !("border" in icon.decls) && !("border-radius" in icon.decls) && !("width" in icon.decls), "no box behind the icon");
+  assert.match(html, /--icon-glyph:32px/);
+  assert.match(html, /--icon-glyph-big:40px/);
+  assert.doesNotMatch(html, /icon-tile/);
   assert.doesNotMatch(html, /card-numeral|>0[1-4]</, "numerals only in How it works");
-  assert.equal(html.match(/class="card-icon"/g)?.length, 4);
   assert.match(html, /<div class="numeral" data-ordinal[^>]*>1<\/div><h3>Choose your pass/, "How it works keeps its numerals");
-  assert.doesNotMatch(html, /class="card big"/, "GWins' first card has one short line, so every card is the same size");
-  assert.match(html, /<div class="grid cols-2"><div class="card">/, "four equal cards make a 2x2, never one row");
-  assert.match(cssOf(parseHtml(html)), /\.grid\.cols-2\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);max-width:var\(--grid-2-max\);margin:0 auto\}/);
-  assert.match(html, /--grid-2-max:740px/, "the 2x2 is at most 740 px wide, centred");
-  const { cardColumns } = await import("../src/lib/builder/style-tile");
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(cardColumns), [1, 2, 3, 2, 3, 3, 3]);
-  const long = clone(BRIEF);
-  const bento = long.blocks.find((b: any) => b.type === "benefits_bento");
-  bento.items[0].text = "One pass covers every sport you follow, from the first game of the season to the last, with every pick in one place.";
-  assert.ok(`${bento.items[0].title} ${bento.items[0].text}`.length >= BIG_CARD_MIN);
-  const big = draw(DB, long);
-  assert.match(big.html, /<div class="grid bento"><div class="card big">/);
-  assert.deepEqual(failing(big.result), []);
-  // The closing block repeats the Stack as three small cards with a chip and two bars each, and no words.
-  assert.equal(html.match(/<div class="mini"><b><\/b><i><\/i><i><\/i><\/div>/g)?.length, 3);
-  ok("feature cards carry icons, numerals stay in How it works, the large card needs enough to say, the closing motif is three small cards");
+  // The closing block is plain: the build chooses where the motif goes after the hero.
+  assert.match(html, /<div class="closing"><h2>/);
+  assert.doesNotMatch(html, /class="mini"|class="motif"/);
+  // The content is the full contained column (1200 for GWins), with the gutters outside it, as in the build's .container.
+  assert.match(cssText, /\.wrap\{max-width:calc\(var\(--content-max\) \+ 2 \* var\(--gutter-now\)\);/);
+  assert.match(html, /--content-max:1200px/);
+  assert.equal(TILE_TEMPLATE_VERSION, 7, "the template changed, so saved tiles are stale");
+  ok("the bento follows the pack's table for 1 to 6 cards, icons have no box, numerals stay in How it works, the closing block is plain");
+}
+
+// 11. A block the tile does not draw is a marked placeholder and is listed, never dropped in silence.
+{
+  const b = clone(BRIEF);
+  b.blocks.splice(b.blocks.findIndex((x: any) => x.type === "pricing"), 0, { type: "comparison_table", heading: "How we compare" });
+  b.page_plan.order.splice(b.page_plan.order.indexOf("pricing"), 0, "comparison_table");
+  b.page_plan.optional.comparison_table = true;
+  const d = draw(DB, b);
+  assert.equal(skippedText("comparison_table"), "[Comparison table: drawn in the build, not on this tile]");
+  assert.match(d.html, /<section class="s" id="comparison_table" data-skipped="comparison_table"><div class="wrap"><div class="notice">\[Comparison table: drawn in the build, not on this tile\]<\/div>/);
+  assert.ok(d.html.indexOf('id="comparison_table"') < d.html.indexOf('id="pricing"'), "in the brief's order");
+  assert.deepEqual(d.result.skipped, ["comparison_table"]);
+  assert.deepEqual(failing(d.result), [], "the placeholder passes check 1");
+  assert.deepEqual(draw().result.skipped, [], "GWins skips nothing");
+  b.page_plan.optional.comparison_table = false;
+  assert.doesNotMatch(draw(DB, b).html, /comparison_table/, "a block the owner switched off is not shown at all");
+  ok("an unknown block shows a marked placeholder in its place and is listed as skipped");
 }
 
 console.log(`\n${n} passed`);
