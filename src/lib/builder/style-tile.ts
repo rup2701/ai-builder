@@ -14,12 +14,29 @@
  */
 import { sensitiveVertical, type DesignBrief } from "./design-brief";
 import { contrast, type DesignTokens } from "./design-tokens";
+import { SHOWCASE_LAYOUT_JSON } from "./site-pack.generated";
 import { tileIcon } from "./tile-icons";
 
 /** Raised when the template changes in a way that should mark saved tiles stale. */
-export const TILE_TEMPLATE_VERSION = 6;
-/** The large feature card is used only when its title and line together have at least this many characters. */
-export const BIG_CARD_MIN = 100;
+export const TILE_TEMPLATE_VERSION = 7;
+
+/** One card of the benefits bento: its size and where it sits on the four-column grid (layout.json in the showcase pack). */
+export type BentoCell = { size: "full" | "large" | "wide" | "small"; col: number; colSpan: number; row: number; rowSpan: number };
+/**
+ * The bento table from the showcase pack's look.md, by card count (1 to 6), copied from the runner's layout.json by
+ * npm run sync:site-pack. The tile holds no copy of the rule; a runner test keeps layout.json and look.md the same.
+ */
+export const BENTO: Record<string, BentoCell[]> = (JSON.parse(SHOWCASE_LAYOUT_JSON) as { bento: { layouts: Record<string, BentoCell[]> } }).bento.layouts;
+/** The cells for a number of cards, or null when the table has no layout for it (more than six). */
+export const bentoCells = (n: number): BentoCell[] | null => BENTO[String(n)] ?? null;
+/** Where each card sits on the desktop grid, written from the table: one rule per card count and position. */
+const BENTO_CSS = Object.entries(BENTO)
+  .flatMap(([n, cells]) => cells.map((c, i) => `.grid.bento.n${n}>.card:nth-child(${i + 1}){grid-column:${c.col} / span ${c.colSpan};grid-row:${c.row} / span ${c.rowSpan}}`))
+  .join("\n");
+
+/** A block the tile does not draw shows this marked placeholder, so the tile never drops a section the brief asked for. */
+export const skippedText = (type: string) => `[${type.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())}: drawn in the build, not on this tile]`;
+export const SKIPPED = /^\[[^\]]+: drawn in the build, not on this tile\]$/;
 
 export const INDICATIVE = "Indicative: the hero and the sections show the look, not the final layout or copy.";
 export const CAPTION = "Concept preview · sample cards, not real data";
@@ -129,10 +146,9 @@ export function rootCss(t: DesignTokens): string {
   const c = t.color;
   const font = (f: string | null) => (f ? `"${f}", ui-sans-serif, system-ui, sans-serif` : "inherit");
   const px = (n: number) => `${n}px`;
-  // Feature icons sit on a small tile (a tint in light mode, the 900 step in dark mode), stroked in the accent where it
-  // reaches 3:1 on that tile, otherwise the 700 step (look.md, Icons).
-  const iconTile = t.mode === "dark" ? c.tint900 : c.tint100;
-  const iconStroke = contrast(c.accent, iconTile) >= 3 ? c.accent : c.tint700;
+  // Card icons sit on the card with no tile or box behind them (look.md, Benefits grid), stroked in the accent where it
+  // reaches 3:1 on the card surface, otherwise the 700 step (look.md, Icons).
+  const iconStroke = contrast(c.accent, c.surface) >= 3 ? c.accent : c.tint700;
   const vars: Record<string, string> = {
     bg: c.background, surface: c.surface, border: c.border, text: c.text, muted: c.muted,
     inverse: c.inverse, "on-inverse": c.onInverse, accent: c.accent, "on-accent": c.onAccent, "accent-text": c.accentText,
@@ -153,7 +169,7 @@ export function rootCss(t: DesignTokens): string {
     pad: px(t.space.cardPad[0]), "pad-phone": px(t.space.cardPad[1]), gap: px(t.space.gap), "gap-small": px(8), "gap-tiny": px(4),
     "content-max": px(t.space.contentMax), "grid-2-max": px(740), "text-max": px(640), "heading-gap": px(t.space.headingGap), "hero-gap": px(t.space.heroGap),
     "btn-h": px(t.space.buttonHeight), "btn-pad": px(22), line: px(1), "line-strong": px(2), "card-min": px(240), "sample-w": px(300),
-    "stack-h": px(320), "stack-h-phone": px(280), "stack-shift": px(28), "band-pad": px(10), "icon": px(40), "dot-mark": px(8), "icon-tile": iconTile, "icon-stroke": iconStroke, "icon-glyph": px(22), "icon-big": px(56), "icon-glyph-big": px(30), "mini-w": px(150), "mini-h": px(96), "mini-bar": px(8), "mini-chip-w": px(40), "mini-chip-h": px(14),
+    "stack-h": px(320), "stack-h-phone": px(280), "stack-shift": px(28), "band-pad": px(10), "icon": px(40), "dot-mark": px(8), "icon-stroke": iconStroke, "icon-glyph": px(32), "icon-glyph-big": px(40),
     "r-card": px(t.radius.card), "r-closing": px(t.radius.closing), "r-small": px(t.radius.small), "r-round": px(t.radius.round),
     "dot-grid": px(t.depth.dotGrid), "dot-size": px(t.depth.dotSize),
     "glow-x": `${t.depth.glowAt[0]}%`, "glow-y": `${t.depth.glowAt[1]}%`, "glow-w": `${t.depth.glowSize[0]}%`, "glow-h": `${t.depth.glowSize[1]}%`,
@@ -170,7 +186,7 @@ a{color:inherit;text-decoration:none}
 body{font-family:var(--font-body);font-weight:var(--w-body);font-size:var(--fs-body);line-height:var(--lh-body);color:var(--text);overflow-wrap:anywhere}
 .tile{container-type:inline-size;container-name:tile;min-height:100vh;background-image:radial-gradient(ellipse var(--glow-w) var(--glow-h) at var(--glow-x) var(--glow-y),var(--glow),var(--transparent)),radial-gradient(var(--dot) var(--dot-size),var(--transparent) var(--dot-size));background-size:100% 100%,var(--dot-grid) var(--dot-grid);background-repeat:no-repeat,repeat}
 .page{--fs-hero-now:var(--fs-hero);--fs-section-now:var(--fs-section);--sp-now:var(--sp-section);--gutter-now:var(--gutter);--pad-now:var(--pad);--fs-numeral-now:var(--fs-numeral)}
-.wrap{max-width:var(--content-max);margin:0 auto;padding:0 var(--gutter-now)}
+.wrap{max-width:calc(var(--content-max) + 2 * var(--gutter-now));margin:0 auto;padding:0 var(--gutter-now)}
 .band{margin:0;padding:var(--band-pad) var(--gutter-now);background:var(--surface);border-bottom:var(--line) dashed var(--border);color:var(--muted);font-size:var(--fs-caption);text-align:center}
 .caps{text-transform:var(--caps);letter-spacing:var(--tr-caps)}
 header .wrap{display:flex;align-items:center;justify-content:space-between;gap:var(--gap);padding-top:var(--gap);padding-bottom:var(--gap)}
@@ -217,15 +233,13 @@ section.s{padding:var(--sp-now) 0 0}
 .grid.bento{grid-template-columns:repeat(4,1fr)}
 .grid.cols-2{grid-template-columns:repeat(2,minmax(0,1fr));max-width:var(--grid-2-max);margin:0 auto}
 .grid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
-.card.big{grid-column:span 2;grid-row:span 2;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(135deg,var(--tint-900),var(--surface));border-color:var(--tint-700)}
+.card.big{display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(135deg,var(--tint-900),var(--surface));border-color:var(--tint-700)}
 .card.big h3{font-size:var(--fs-section-now);font-family:var(--font-heading);font-weight:var(--w-strong);letter-spacing:var(--tr-section);line-height:var(--lh-section)}
 .card.big p{font-size:var(--fs-body)}
-.card.big .card-icon{width:var(--icon-big);height:var(--icon-big)}
 .card.big .card-icon svg{width:var(--icon-glyph-big);height:var(--icon-glyph-big)}
-.grid.bento .card.wide{grid-column:span 2}
 .card h3,.plan h3{margin:0 0 var(--gap-small);font-size:var(--fs-card-title);font-weight:var(--w-title)}
 .card p,.plan li{margin:0;color:var(--muted);font-size:var(--fs-small)}
-.card-icon{display:inline-flex;align-items:center;justify-content:center;width:var(--icon);height:var(--icon);margin-bottom:var(--gap);border-radius:var(--r-small);background:var(--icon-tile);color:var(--icon-stroke)}
+.card-icon{display:inline-flex;margin-bottom:var(--gap);color:var(--icon-stroke)}
 .card-icon svg{width:var(--icon-glyph);height:var(--icon-glyph)}
 .steps{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--card-min)),1fr))}
 .step{border-top:var(--line-strong) solid var(--accent);padding-top:var(--gap)}
@@ -245,14 +259,6 @@ section.s{padding:var(--sp-now) 0 0}
 .closing{padding:var(--sp-now) var(--pad-now);border-radius:var(--r-closing);background:linear-gradient(135deg,var(--tint-900),var(--surface));border:var(--line) solid var(--tint-700);text-align:center;position:relative;overflow:hidden}
 .closing .lead{margin-left:auto;margin-right:auto}
 .closing .actions{justify-content:center}
-.motif{position:absolute;right:var(--pad-now);top:50%;width:var(--mini-w);height:var(--mini-h);transform:translateY(-50%)}
-.mini{position:absolute;inset:0;padding:var(--gap-small);border-radius:var(--r-small);border:var(--line) solid var(--border);background:var(--surface);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:var(--gap-small)}
-.mini:nth-child(1){transform:translate(calc(var(--stack-shift) * -0.5),calc(var(--stack-shift) * -0.5)) rotate(var(--tilt-1))}
-.mini:nth-child(2){transform:rotate(var(--tilt-2))}
-.mini:nth-child(3){transform:translate(calc(var(--stack-shift) * 0.5),calc(var(--stack-shift) * 0.5)) rotate(var(--tilt-3));border-color:var(--accent)}
-.mini b{display:block;width:var(--mini-chip-w);height:var(--mini-chip-h);align-self:flex-end;border-radius:var(--r-round);border:var(--line) solid var(--accent)}
-.mini i{display:block;height:var(--mini-bar);border-radius:var(--r-round);background:var(--border)}
-.mini i:last-child{width:60%}
 .notice{margin:var(--sp-now) auto 0;max-width:var(--text-max);padding:var(--gap);border:var(--line) dashed var(--border);border-radius:var(--r-small);color:var(--muted);font-size:var(--fs-label);text-align:center}
 footer{margin-top:var(--sp-now);border-top:var(--line) solid var(--border)}
 footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--gap);padding-top:var(--pad-now);padding-bottom:var(--pad-now);color:var(--muted);font-size:var(--fs-label)}
@@ -263,10 +269,9 @@ nav a:not(.btn){display:none}
 .hero.split .wrap{grid-template-columns:1fr}
 .stack{min-height:var(--stack-h-phone)}
 .grid.bento,.grid.cols-2,.grid.cols-3{grid-template-columns:1fr}
-.card.big,.grid.bento .card.wide{grid-column:auto;grid-row:auto}
 }
-@container tile (max-width: 1100px){
-.motif{display:none}
+@container tile (min-width: 641px){
+${BENTO_CSS}
 }`;
 
 /**
@@ -317,15 +322,13 @@ function section(type: string, b: Rec, db: DesignBrief, t: DesignTokens, brief: 
     case "use_case_cards":
     case "examples_gallery": {
       const items = arr(b.items);
-      // The bento: the first card is the large one (two columns, two rows on a grid of four) only when it has enough to say
-      // to fill it (BIG_CARD_MIN characters); otherwise every card is the same size. Small cards widen so the rows beside the
-      // large one close (three items: two wide; four: the last wide; five: four small). Each card opens with the icon the brief
-      // names (tile-icons.ts); numerals are for How it works only (RP, 20 November).
-      const first = items[0] ? `${str(items[0].title)} ${str(items[0].text)}` : "";
-      const bento = type === "benefits_bento" && items.length >= 3 && items.length <= 5 && first.length >= BIG_CARD_MIN;
-      const cls = (i: number) => (bento && i === 0 ? " big" : bento && ((items.length === 3 && i > 0) || (items.length === 4 && i === 3)) ? " wide" : "");
-      const cards = items.map((it, i) => `<div class="card${cls(i)}"><span class="card-icon">${tileIcon(it.icon)}</span><h3>${esc(str(it.title))}</h3><p>${esc(str(it.text))}</p></div>`).join("");
-      return `<section class="s" id="${type}"><div class="wrap">${sectionHead(type, heading)}<div class="grid ${bento ? "bento" : `cols-${cardColumns(items.length)}`}">${cards}</div></div></section>`;
+      // The benefits bento follows the pack's table by card count (layout.json): sizes, order and grid places, as the build
+      // draws it. Use-case cards and the gallery are equal cards. Benefit and use-case cards open with the icon the brief
+      // names (tile-icons.ts), with no box behind it; numerals are for How it works only (RP, 20 and 30 November).
+      const cells = type === "benefits_bento" ? bentoCells(items.length) : null;
+      const sizeClass: Record<BentoCell["size"], string> = { full: " full", large: " big", wide: " wide", small: " small" };
+      const cards = items.map((it, i) => `<div class="card${cells ? sizeClass[cells[i].size] : ""}"${cells ? ` data-bento-size="${cells[i].size}"` : ""}><span class="card-icon" data-icon>${tileIcon(it.icon)}</span><h3>${esc(str(it.title))}</h3><p>${esc(str(it.text))}</p></div>`).join("");
+      return `<section class="s" id="${type}"><div class="wrap">${sectionHead(type, heading)}<div class="grid ${cells ? `bento n${items.length}` : `cols-${cardColumns(items.length)}`}">${cards}</div></div></section>`;
     }
     case "how_it_works": {
       const steps = arr(b.items).map((it, i) => `<div class="step"><div class="numeral" data-ordinal${sig}>${i + 1}</div><h3>${esc(str(it.title))}</h3><p>${esc(str(it.text))}</p></div>`).join("");
@@ -364,14 +367,13 @@ function section(type: string, b: Rec, db: DesignBrief, t: DesignTokens, brief: 
     case "closing_cta": {
       const cta = str((b.cta as Rec | undefined)?.label);
       const second = str((b.secondary_cta as Rec | undefined)?.label);
-      // The Stack motif again, as the pack asks (a motif seen only in the hero is a hero picture): three small cards, each
-      // with a chip and two text bars, with no words. Hidden where the closing text needs the room.
-      const mini = `<div class="mini"><b></b><i></i><i></i></div>`;
-      const motif = t.direction.motif === "Stack" ? `<div class="motif" aria-hidden="true">${mini}${mini}${mini}</div>` : "";
-      return `<section class="s" id="closing_cta"><div class="wrap"><div class="closing">${motif}<h2>${esc(str(b.headline))}</h2>${str(b.subheadline) ? `<p class="lead">${esc(str(b.subheadline))}</p>` : ""}<div class="actions">${cta ? `<a class="btn caps" href="#">${esc(cta)}</a>` : ""}${second ? `<a class="btn ghost caps" href="#">${esc(second)}</a>` : ""}</div></div></div></section>`;
+      // Plain, with no motif: the pack lets the build choose the motif's second place, and builds choose How it works
+      // (GWins, 30 November). The tile cannot know which, so it draws none here.
+      return `<section class="s" id="closing_cta"><div class="wrap"><div class="closing"><h2>${esc(str(b.headline))}</h2>${str(b.subheadline) ? `<p class="lead">${esc(str(b.subheadline))}</p>` : ""}<div class="actions">${cta ? `<a class="btn caps" href="#">${esc(cta)}</a>` : ""}${second ? `<a class="btn ghost caps" href="#">${esc(second)}</a>` : ""}</div></div></div></section>`;
     }
     default:
-      return "";
+      // A block the tile does not draw (for example the comparison table) gets a marked placeholder, never silence.
+      return `<section class="s" id="${esc(type)}" data-skipped="${esc(type)}"><div class="wrap"><div class="notice">${esc(skippedText(type))}</div></div></section>`;
   }
 }
 

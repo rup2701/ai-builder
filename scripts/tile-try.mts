@@ -8,8 +8,12 @@
 //   add --design-brief design-brief.json to draw from another design brief (for example a rerun) with the same brief.
 //   add --no-shots to skip the browser.
 //   npx tsx scripts/tile-try.mts --html <folder>/tile.html --out <folder>  (only the browser part, on a tile already drawn)
+//   add --compare <live site address> to compare the tile with the finished build at 1440 px: section order, bento sizes
+//   and grid places, card icons and their boxes, art in the closing block, and the content width. Read-only: it opens
+//   the live page and saves nothing but compare.json.
 //
-// Writes tile.html, tokens.json, checks.json and, with the browser, tile-1280.png, tile-390.png and measure.json.
+// Writes tile.html, tokens.json, checks.json and, with the browser, tile-1280.png, tile-390.png and measure.json
+// (and compare.json with --compare).
 // The browser is the Playwright Chromium in node_modules. Never prints DATABASE_URL or database error text.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -88,6 +92,91 @@ async function shots(html: string, out: string) {
   }
 }
 
+/** What the tile and a build page show at 1440 px, read the same way from both. */
+type Layout = {
+  sections: string[];
+  bento: { size: string; col: string; row: string; icons: number; iconBox: boolean; numeral: boolean }[];
+  closingArt: boolean;
+  contentWidth: number;
+};
+
+async function layoutOf(page: import("playwright").Page): Promise<Layout> {
+  // tsx names the helper functions below with __name, which the page does not have.
+  await page.evaluate("globalThis.__name = (f) => f");
+  return page.evaluate(() => {
+    // Section types: the build marks them with data-section; the tile uses the block type as the section id.
+    const tile = !!document.querySelector(".tile");
+    const sections = tile
+      ? ["hero", ...[...document.querySelectorAll("section.s")].map((s) => s.id), ...(document.querySelector("footer") ? ["footer"] : [])]
+      : [...document.querySelectorAll("[data-section]")].map((s) => s.getAttribute("data-section")!);
+    const boxed = (e: Element | null) => {
+      if (!e) return false;
+      const st = getComputedStyle(e);
+      const clear = (c: string) => c === "rgba(0, 0, 0, 0)" || c === "transparent";
+      return !clear(st.backgroundColor) || st.backgroundImage !== "none" || parseFloat(st.borderTopWidth) > 0;
+    };
+    const bento = [...document.querySelectorAll("[data-bento-size]")].map((c) => {
+      const st = getComputedStyle(c);
+      const icon = c.querySelector("[data-icon]");
+      return {
+        size: c.getAttribute("data-bento-size")!,
+        col: `${st.gridColumnStart} / ${st.gridColumnEnd}`,
+        row: `${st.gridRowStart} / ${st.gridRowEnd}`,
+        icons: icon ? icon.querySelectorAll("svg").length : c.querySelectorAll("svg").length,
+        iconBox: boxed(icon),
+        numeral: /(^|\s)0?\d(\s|$)/.test([...c.querySelectorAll("span,div")].filter((e) => !e.children.length).map((e) => e.textContent!.trim()).join(" ")),
+      };
+    });
+    const closing = document.querySelector('[data-section="closing_cta"], #closing_cta');
+    const closingArt = !!closing && !!closing.querySelector("[data-motif], .motif, .mini, img, svg:not(.btn svg)");
+    const wraps = [...document.querySelectorAll(tile ? "section.s .wrap" : "[data-section] .container")];
+    const contentWidth = Math.round(Math.max(0, ...wraps.map((w) => {
+      const st = getComputedStyle(w);
+      return w.getBoundingClientRect().width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+    })));
+    return { sections, bento, closingArt, contentWidth };
+  });
+}
+
+/** Compares the tile with the finished build at 1440 px. Read-only: opens the page, changes nothing. */
+async function compare(html: string, url: string, out: string) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.setContent(html, { waitUntil: "networkidle" });
+    const tile = await layoutOf(page);
+    await page.goto(url, { waitUntil: "networkidle" });
+    const build = await layoutOf(page);
+    await page.close();
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    // Grid places as start and span, whichever way the CSS wrote them (1 / span 2, 1 / 3, 3 / auto).
+    const place = (v: string) => {
+      const [a, b] = v.split("/").map((x) => x.trim());
+      const start = Number(a);
+      const span = b === "auto" ? 1 : b.startsWith("span") ? Number(b.slice(4)) : Number(b) - start;
+      return `${start}+${span}`;
+    };
+    const places = (l: Layout) => l.bento.map((b) => `${place(b.col)} x ${place(b.row)}`);
+    // Testimonials stay off the tile on a sensitive site (testimonialsOff); that is a known difference, handled with APP-51.
+    const order = (l: Layout) => l.sections.filter((x) => x !== "testimonials");
+    const rows = [
+      { what: "Section order (without testimonials)", ok: same(order(tile), order(build)), tile: tile.sections.join(", "), build: build.sections.join(", ") },
+      { what: "Bento sizes", ok: same(tile.bento.map((b) => b.size), build.bento.map((b) => b.size)), tile: tile.bento.map((b) => b.size).join(", "), build: build.bento.map((b) => b.size).join(", ") },
+      { what: "Bento grid places (column+span x row+span)", ok: same(places(tile), places(build)), tile: places(tile).join("; "), build: places(build).join("; ") },
+      { what: "One icon per card, no box, no numeral", ok: [tile, build].every((l) => l.bento.every((b) => b.icons === 1 && !b.iconBox && !b.numeral)), tile: JSON.stringify(tile.bento.map((b) => [b.icons, b.iconBox, b.numeral])), build: JSON.stringify(build.bento.map((b) => [b.icons, b.iconBox, b.numeral])) },
+      { what: "Closing block art", ok: tile.closingArt === build.closingArt, tile: tile.closingArt ? "art" : "plain", build: build.closingArt ? "art" : "plain" },
+      { what: "Content width at 1440", ok: Math.abs(tile.contentWidth - build.contentWidth) <= 2, tile: `${tile.contentWidth} px`, build: `${build.contentWidth} px` },
+    ];
+    await writeFile(path.join(out, "compare.json"), JSON.stringify({ url, at: 1440, tile, build, rows }, null, 2));
+    console.log(`Compared with ${url} at 1440 px:`);
+    for (const r of rows) console.log(`  ${r.ok ? "same" : "DIFFERS"}  ${r.what}: tile ${r.tile} | build ${r.build}`);
+    if (build.sections.includes("testimonials") && !tile.sections.includes("testimonials")) console.log("  Known: testimonials are on the build and left off the tile (sensitive site). Handled with APP-51.");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   const out = path.resolve(arg("out") ?? "tile-try");
   if (arg("html")) {
@@ -124,6 +213,8 @@ async function main() {
     const ok = await shots(html, out);
     console.log(`  ${ok ? "pass" : "FAIL"}  5. measured at ${PHONE} px in a browser (measure.json)`);
   }
+  if (result.skipped?.length) console.log(`  Not drawn on the tile, shown as a placeholder: ${result.skipped.join(", ")}`);
+  if (arg("compare")) await compare(html, arg("compare")!, out);
   console.log(`Files in ${out}`);
 }
 

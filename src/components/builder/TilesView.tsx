@@ -152,6 +152,11 @@ export default function TilesView({ projectId }: { projectId: string }) {
               </li>
             ))}
           </ul>
+          {tile.checks.skipped && tile.checks.skipped.length > 0 && (
+            <p className="mt-2 text-foreground/80">
+              Not drawn on this tile, shown as a placeholder: {tile.checks.skipped.map((s) => s.replace(/_/g, " ")).join(", ")}. The build draws them.
+            </p>
+          )}
         </details>
       )}
 
