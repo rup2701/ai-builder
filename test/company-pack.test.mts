@@ -4,7 +4,7 @@ import { validateCompanyBrief } from "../src/lib/builder/company-brief";
 import { makeCompanyInterviewer, linkIn, colorIn, COMPANY_ASK_LINK } from "../src/lib/agents/company-interviewer";
 import type { CompanyRead } from "../src/lib/builder/read-website";
 import { briefCard, companyCard, isCompany, normalizePack } from "../src/lib/builder/site-brief";
-import { planSubpages } from "../src/lib/builder/site-extract";
+import { extractPage, planSubpages } from "../src/lib/builder/site-extract";
 import { checklist, companyReadyText, packFor } from "../worker/site-build";
 import { initialState } from "../src/lib/workspace/state";
 import type { WorkspaceState } from "../src/lib/workspace/types";
@@ -142,6 +142,27 @@ await test("the brief refuses without consent, without a vertical, and an email 
 await test("the reader reads What we do, team, partners and careers pages", () => {
   const { chosen } = planSubpages([{ href: "https://larkfield.example/what-we-do", text: "What we do" }, { href: "https://larkfield.example/careers", text: "Careers" }, { href: "https://larkfield.example/blog", text: "Blog" }], "https://larkfield.example/");
   assert.deepEqual(chosen, ["https://larkfield.example/what-we-do", "https://larkfield.example/careers"]);
+});
+
+await test("the reader takes a lazy-loaded picture's real address, not the blank placeholder", () => {
+  const html = `<html><body><img src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" data-srclazy="//img.example.com/ip/site/team-photo.jpeg"><img src="https://img.example.com/ip/site/plain.jpg"></body></html>`;
+  assert.deepEqual(extractPage(html, "https://larkfield.example/").images.map((i) => i.src), ["https://img.example.com/ip/site/team-photo.jpeg", "https://img.example.com/ip/site/plain.jpg"]);
+});
+
+await test("a brief with owner photos and a wider team in groups is valid; a photo must be a path in the site", () => {
+  const { brief } = importToCompanyBrief(snap, owner, { vertical: "education services" });
+  const withTeam = {
+    ...brief,
+    content: {
+      ...brief.content,
+      images: [{ src: "https://img.example.com/ip/site/mira.jpg", file: "/team/mira-holt.jpg", role: "portrait", use: true, alt: "Mira Holt" }],
+      team: { ...brief.content.team, people: brief.content.team.people.map((p, i) => (i === 0 ? { ...p, photo: "/team/mira-holt.jpg" } : p)), groups_heading: "Meet the team", groups: [{ heading: "Leeds Team", people: [{ name: "Sam Ola", role: "Editor", bio: ["Sam edits our books."], photo: null }] }] },
+    },
+    source: { pages: [...brief.source.pages, { url: "https://img.example.com/ip/site/team.png", text: "Sam Ola Editor Sam edits our books.", note: "Copied from the owner's team image." }] },
+  };
+  assert.ok(validateCompanyBrief(withTeam).ok);
+  const bad = { ...withTeam, content: { ...withTeam.content, team: { ...withTeam.content.team, people: [{ name: "X", role: null, bio: [], photo: "https://elsewhere.example/x.jpg" }] } } };
+  assert.equal(validateCompanyBrief(bad).ok, false, "a photo from another site is refused");
 });
 
 // ---- the Builder flow: link, what was found, yes, brief ----

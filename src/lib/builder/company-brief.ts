@@ -32,6 +32,9 @@ export type CompanyOnboardingT = z.infer<typeof CompanyOnboarding>;
 
 const Item = z.object({ name: z.string().trim().min(1).max(120), text: paras });
 const Section = z.object({ heading: z.string().trim().min(1).max(160), text: paras, from: z.string().max(200).optional() });
+/** A photo is a path in the site's public folder, from content.images (the owner's own image). */
+const PhotoPath = z.string().regex(/^\/[\w./-]+\.(jpe?g|png|webp)$/i).max(200);
+const Person = z.object({ name: z.string().trim().min(1).max(120), role: z.string().max(120).nullable(), bio: paras, photo: PhotoPath.nullable().optional() });
 
 export const CompanyContent = z.object({
   name: z.string().trim().min(1).max(120),
@@ -42,7 +45,10 @@ export const CompanyContent = z.object({
   team: z.object({
     heading: z.string().max(160).nullable(),
     label: z.string().max(30).nullable(),
-    people: z.array(z.object({ name: z.string().trim().min(1).max(120), role: z.string().max(120).nullable(), bio: paras })).max(40),
+    people: z.array(Person).max(40),
+    /** The wider team, in groups (a city, a department), under groups_heading. */
+    groups_heading: z.string().max(160).nullable().optional(),
+    groups: z.array(z.object({ heading: z.string().trim().min(1).max(120), people: z.array(Person).max(60) })).max(20).optional(),
   }),
   partners: z.object({ heading: z.string().max(160).nullable(), items: z.array(Item.extend({ link: https.nullable() })).max(40) }),
   careers: z.object({ heading: z.string().max(160).nullable(), subheading: z.string().max(160).nullable(), text: paras, roles: z.array(text).max(40), apply_email: email.nullable() }),
@@ -56,7 +62,7 @@ export const CompanyContent = z.object({
     socials: z.array(z.object({ network: z.string().max(30), url: https })).max(10),
   }),
   proof: z.object({ results: z.array(text).max(20), clients: z.array(text).max(40), quotes: z.array(z.object({ quote: text, author: z.string().max(120).nullable() })).max(20) }),
-  images: z.array(z.object({ src: https, role: z.string().max(30), use: z.boolean(), note: z.string().max(200).optional() })).max(40),
+  images: z.array(z.object({ src: https, role: z.string().max(30), use: z.boolean(), note: z.string().max(200).optional(), file: PhotoPath.optional(), alt: z.string().max(200).optional() })).max(40),
 });
 export type CompanyContentT = z.infer<typeof CompanyContent>;
 
@@ -82,7 +88,8 @@ export const CompanyBrief = z.object({
   }),
   blocks: z.object({ off: z.array(z.enum(BLOCK_IDS)) }),
   content: CompanyContent,
-  source: z.object({ pages: z.array(z.object({ url: https, text: z.string().max(50_000) })).min(1).max(10) }),
+  // A page's text, or text copied from one of the owner's images (a team slide), with a note saying so.
+  source: z.object({ pages: z.array(z.object({ url: https, text: z.string().max(50_000), note: z.string().max(300).optional() })).min(1).max(20) }),
   fixes: z.array(z.object({ where: z.string(), from: z.string(), to: z.string(), why: z.string() })),
   dropped: z.array(z.string()),
   not_found: z.array(z.string()),

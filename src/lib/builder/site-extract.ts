@@ -121,7 +121,10 @@ export function extractPage(html: string, pageUrl: string): Page {
   $("img").each((_, el) => {
     const w = Number($(el).attr("width") ?? 0);
     if (w && w < 120) return;
-    addImage(abs($(el).attr("src") ?? $(el).attr("data-src"), pageUrl), $(el).attr("alt") ?? "");
+    // Lazy-loading builders (GoDaddy, others) put a blank 1x1 picture in src and the real one in data-srclazy or data-src.
+    const src = $(el).attr("src");
+    const lazy = $(el).attr("data-srclazy") ?? $(el).attr("data-src");
+    addImage(abs(lazy && (!src || /^data:/i.test(src)) ? lazy : (src ?? lazy), pageUrl), $(el).attr("alt") ?? "");
   });
 
   // Stock buttons (Add to Cart, Out of Stock, Sold) say whether a work can be bought, so their words are kept as plain text before buttons are removed.
