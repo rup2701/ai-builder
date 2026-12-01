@@ -33,7 +33,9 @@ export type CompanyOnboardingT = z.infer<typeof CompanyOnboarding>;
 const Item = z.object({ name: z.string().trim().min(1).max(120), text: paras });
 const Section = z.object({ heading: z.string().trim().min(1).max(160), text: paras, from: z.string().max(200).optional() });
 /** A photo is a path in the site's public folder, from content.images (the owner's own image). */
-const PhotoPath = z.string().regex(/^\/[\w./-]+\.(jpe?g|png|webp)$/i).max(200);
+const PhotoPath = z.string().regex(/^\/[\w./-]+\.(jpe?g|png|webp|svg)$/i).max(200);
+/** Where an image came from: a web address, or a file the owner gave us ("owner file: <name>"). */
+const ImageSource = z.union([https, z.string().regex(/^owner file: [\w .()-]+\.(jpe?g|png|webp|svg)$/i).max(200)]);
 const Person = z.object({ name: z.string().trim().min(1).max(120), role: z.string().max(120).nullable(), bio: paras, photo: PhotoPath.nullable().optional() });
 
 export const CompanyContent = z.object({
@@ -63,7 +65,7 @@ export const CompanyContent = z.object({
   }),
   proof: z.object({ results: z.array(text).max(20), clients: z.array(text).max(40), quotes: z.array(z.object({ quote: text, author: z.string().max(120).nullable() })).max(20) }),
   images: z.array(z.object({
-    src: https, role: z.string().max(30), use: z.boolean(), note: z.string().max(200).optional(), file: PhotoPath.optional(), alt: z.string().max(200).optional(),
+    src: ImageSource, role: z.string().max(30), use: z.boolean(), note: z.string().max(200).optional(), file: PhotoPath.optional(), alt: z.string().max(200).optional(),
     /** Where the owner wants it, for example what-we-do/top. */
     place: z.string().max(60).optional(),
     /** Stock the owner chose: the licence and the credit shown under it. */

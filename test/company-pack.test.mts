@@ -167,6 +167,8 @@ await test("a brief with owner photos and a wider team in groups is valid; a pho
   const withStock = (img: Record<string, unknown>) => ({ ...withTeam, content: { ...withTeam.content, images: [...withTeam.content.images, img] } });
   assert.equal(validateCompanyBrief(withStock(stock)).ok, false, "stock in use without a licence and a credit is refused");
   assert.ok(validateCompanyBrief(withStock({ ...stock, license: "Unsplash License", credit: "Photo: Quilia on Unsplash", place: "what-we-do/top" })).ok, "stock the owner chose, with its licence and credit, is valid");
+  assert.ok(validateCompanyBrief(withStock({ src: "owner file: larkfield-logo.svg", file: "/brand/larkfield-logo.svg", role: "logo", use: true, alt: "Larkfield Learning", place: "header, footer" })).ok, "a logo file the owner gave us is valid");
+  assert.equal(validateCompanyBrief(withStock({ src: "/Users/someone/logo.svg", file: "/brand/logo.svg", role: "logo", use: true })).ok, false, "a local path is not a source");
 });
 
 // ---- the Builder flow: link, what was found, yes, brief ----
