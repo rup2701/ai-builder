@@ -163,6 +163,10 @@ await test("a brief with owner photos and a wider team in groups is valid; a pho
   assert.ok(validateCompanyBrief(withTeam).ok);
   const bad = { ...withTeam, content: { ...withTeam.content, team: { ...withTeam.content.team, people: [{ name: "X", role: null, bio: [], photo: "https://elsewhere.example/x.jpg" }] } } };
   assert.equal(validateCompanyBrief(bad).ok, false, "a photo from another site is refused");
+  const stock = { src: "https://images.unsplash.com/photo-1", file: "/what-we-do/classroom.jpg", role: "stock", use: true, alt: "A classroom" };
+  const withStock = (img: Record<string, unknown>) => ({ ...withTeam, content: { ...withTeam.content, images: [...withTeam.content.images, img] } });
+  assert.equal(validateCompanyBrief(withStock(stock)).ok, false, "stock in use without a licence and a credit is refused");
+  assert.ok(validateCompanyBrief(withStock({ ...stock, license: "Unsplash License", credit: "Photo: Quilia on Unsplash", place: "what-we-do/top" })).ok, "stock the owner chose, with its licence and credit, is valid");
 });
 
 // ---- the Builder flow: link, what was found, yes, brief ----
