@@ -1,0 +1,99 @@
+import { z } from "zod";
+
+/**
+ * The company pack's brief (runner vertical-packs/company): the company's own words read from its site, and a few onboarding
+ * inputs that steer structure, tone and direction. The words are checked by the mapper (import-to-company-brief.ts) and again
+ * on every built page by the runner's company check, so this schema checks shape and safety, not style.
+ */
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "a color like #483d8b");
+const text = z.string().trim().min(1).max(4000);
+const paras = z.array(text).max(30);
+const https = z.string().regex(/^https:\/\/\S+$/).max(500);
+const email = z.string().trim().email().max(120);
+
+/**
+ * What the interview would collect (there is none in v1: they are set by hand or by defaults from the site).
+ * Required: vertical, visitor_goal, language. The rest are optional, and a missing one changes the output as content.md says
+ * (no proof: the proof block is off; no tone: professional and approachable, marked assumed; no color: the direction's default).
+ */
+export const CompanyOnboarding = z.object({
+  vertical: z.string().trim().min(2).max(160),
+  serves: z.array(z.string().trim().min(1).max(80)).max(8).default([]),
+  visitor_goal: z.enum(["email", "call", "visit"]),
+  tone: z.string().trim().min(2).max(80).default("professional and approachable"),
+  tone_assumed: z.boolean().default(true),
+  brand_color: hex.nullable().default(null),
+  language: z.literal("en"),
+  proof_available: z.boolean().default(false),
+  team_label: z.string().trim().min(1).max(30).nullable().default(null),
+});
+export type CompanyOnboardingT = z.infer<typeof CompanyOnboarding>;
+
+const Item = z.object({ name: z.string().trim().min(1).max(120), text: paras });
+const Section = z.object({ heading: z.string().trim().min(1).max(160), text: paras, from: z.string().max(200).optional() });
+
+export const CompanyContent = z.object({
+  name: z.string().trim().min(1).max(120),
+  legal_name: z.string().trim().min(1).max(160).nullable(),
+  intro: z.object({ kicker: z.string().max(120).nullable(), heading: z.string().max(160).nullable(), text: paras }),
+  offerings: z.object({ heading: z.string().max(160).nullable(), items: z.array(Item).max(40) }),
+  sections: z.array(Section).max(30),
+  team: z.object({
+    heading: z.string().max(160).nullable(),
+    label: z.string().max(30).nullable(),
+    people: z.array(z.object({ name: z.string().trim().min(1).max(120), role: z.string().max(120).nullable(), bio: paras })).max(40),
+  }),
+  partners: z.object({ heading: z.string().max(160).nullable(), items: z.array(Item.extend({ link: https.nullable() })).max(40) }),
+  careers: z.object({ heading: z.string().max(160).nullable(), subheading: z.string().max(160).nullable(), text: paras, roles: z.array(text).max(40), apply_email: email.nullable() }),
+  contact: z.object({
+    heading: z.string().max(160).nullable(),
+    sections: z.array(Section).max(10),
+    email: email.nullable(),
+    phone: z.string().max(40).nullable(),
+    address: z.string().max(300).nullable(),
+    hours: z.array(z.string().max(120)).max(14),
+    socials: z.array(z.object({ network: z.string().max(30), url: https })).max(10),
+  }),
+  proof: z.object({ results: z.array(text).max(20), clients: z.array(text).max(40), quotes: z.array(z.object({ quote: text, author: z.string().max(120).nullable() })).max(20) }),
+  images: z.array(z.object({ src: https, role: z.string().max(30), use: z.boolean(), note: z.string().max(200).optional() })).max(40),
+});
+export type CompanyContentT = z.infer<typeof CompanyContent>;
+
+export const BLOCK_IDS = ["intro", "offerings", "story", "partners", "team", "careers", "contact", "proof"] as const;
+
+export const CompanyBrief = z.object({
+  schema_version: z.literal("1.0"),
+  purpose: z.string().max(600),
+  site: z.object({ name: z.string().trim().min(1).max(120), kind: z.literal("company"), source_url: https, language: z.literal("en") }),
+  onboarding: CompanyOnboarding,
+  consent: z.union([
+    z.object({ owner_confirmed: z.literal(true), confirmed_by: z.string().min(1).max(200), at: z.string(), quote: z.string().max(400).optional() }),
+    z.object({ private_test: z.literal(true), by: z.string().min(1).max(200), at: z.string() }),
+  ]),
+  private_test: z.boolean().optional(),
+  look: z.object({
+    mode: z.literal("light"),
+    direction: z.enum(["Editorial", "Precise", "Ledger"]),
+    accent: hex.nullable(),
+    owner_choices: z.array(z.object({ part: z.string(), value: z.string(), owner_words: z.string() })),
+    should_feel: z.array(z.string()).max(8),
+    should_not_look_like: z.array(z.string()).max(8),
+  }),
+  blocks: z.object({ off: z.array(z.enum(BLOCK_IDS)) }),
+  content: CompanyContent,
+  source: z.object({ pages: z.array(z.object({ url: https, text: z.string().max(50_000) })).min(1).max(10) }),
+  fixes: z.array(z.object({ where: z.string(), from: z.string(), to: z.string(), why: z.string() })),
+  dropped: z.array(z.string()),
+  not_found: z.array(z.string()),
+  noticed: z.array(z.string()),
+});
+export type CompanyBriefT = z.infer<typeof CompanyBrief>;
+
+/** Checks a company brief. The error names the first field that is wrong, in plain words for the admin who runs it. */
+export function validateCompanyBrief(input: unknown): { ok: true; brief: CompanyBriefT } | { ok: false; error: string } {
+  const r = CompanyBrief.safeParse(input);
+  if (r.success) return { ok: true, brief: r.data };
+  const i = r.error.issues[0];
+  return { ok: false, error: `The company brief is not right at ${i.path.join(".") || "the top"}: ${i.message}` };
+}

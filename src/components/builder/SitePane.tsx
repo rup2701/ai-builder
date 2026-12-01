@@ -1,6 +1,6 @@
 "use client";
 
-import { briefCard, localCard } from "@/lib/builder/site-brief";
+import { briefCard, companyCard, localCard } from "@/lib/builder/site-brief";
 import { SECTION_LABEL, sectionsOff, type Switchable } from "@/lib/builder/local-edit";
 import { useState } from "react";
 import SiteTimeline from "./SiteTimeline";
@@ -40,11 +40,12 @@ export default function SitePane({ st, projectId, busy, visible, onBuild, starti
   const local = (brief?.site as { kind?: string } | undefined)?.kind === "local-business";
   const c = brief ? briefCard(brief) : null;
   const lc = brief && local ? localCard(brief) : null;
+  const cc = brief && (brief.site as { kind?: string } | undefined)?.kind === "company" ? companyCard(brief) : null;
   const leftOff = brief && local ? sectionsOff(brief).map((x) => SECTION_LABEL[x as Switchable]).filter(Boolean) : [];
   const build = st.site?.build;
   const running = st.phase === "build" || st.phase === "verify";
   const canBuild = Boolean(c) && !running && !starting;
-  const siteName = lc ? lc.name : c?.name;
+  const siteName = cc ? cc.name : lc ? lc.name : c?.name;
   const kind = (brief?.site as { kind?: string } | undefined)?.kind;
   const buildLabel = kind === "waitlist" ? "Build my waitlist site" : "Build my site";
   const finishedForReal = Boolean(build && build.stage >= DONE_STAGE && !build.fake);
@@ -107,7 +108,7 @@ export default function SitePane({ st, projectId, busy, visible, onBuild, starti
             {!running && !finishedForReal && <div className="mt-6">{(publishRetry ? buildButton("Retry publishing", "publish") : buildButton(build.failedStage !== undefined ? "Try again" : buildLabel))}</div>}
             <details className="mt-8 border-t border-foreground/10 pt-4">
               <summary className="cursor-pointer text-sm text-foreground/72">Your brief</summary>
-              <div className="mt-4 space-y-5">{lc ? localBody(lc, leftOff) : briefBody(c)}</div>
+              <div className="mt-4 space-y-5">{cc ? companyBody(cc) : lc ? localBody(lc, leftOff) : briefBody(c)}</div>
             </details>
           </div>
         ) : !c ? (
@@ -116,7 +117,7 @@ export default function SitePane({ st, projectId, busy, visible, onBuild, starti
           </p>
         ) : (
           <div className="space-y-5" data-testid="brief-card">
-            {lc ? localBody(lc, leftOff) : briefBody(c)}
+            {cc ? companyBody(cc) : lc ? localBody(lc, leftOff) : briefBody(c)}
             <div className="rounded-xl bg-foreground/[0.04] p-4">
               <p className="text-foreground/80">When the brief looks right, build the site. It takes {lc ? "about 10 to 15 minutes" : "about 45 minutes"}, and you can close this window while it runs.</p>
               <div className="mt-3">{buildButton(buildLabel)}</div>
@@ -159,6 +160,41 @@ function localBody(c: ReturnType<typeof localCard>, off: string[] = []) {
       {c.notFound.length > 0 && (
         <Part label={c.source ? "Not found on your website" : "Not given yet, so left out"}>
           <ul className="list-disc space-y-0.5 pl-5">{c.notFound.map((u) => <li key={u}>{u}</li>)}</ul>
+        </Part>
+      )}
+    </>
+  );
+}
+
+function companyBody(c: ReturnType<typeof companyCard>) {
+  const list = (xs: string[]) => xs.join(", ");
+  return (
+    <>
+      {c.privateTest && <p className="rounded-xl bg-foreground/[0.06] px-3 py-2 text-foreground/88">Private test: it will be built behind a login and never published.</p>}
+      <div>
+        <p className="text-lg text-foreground">{c.name}</p>
+        <p className="text-foreground/80">In your own words, copied from your website.</p>
+      </div>
+      {c.offerings.length > 0 && <Part label="What you offer">{list(c.offerings)}</Part>}
+      {c.people.length > 0 && <Part label="Team">{list(c.people)}</Part>}
+      {c.partners.length > 0 && <Part label="Partners">{list(c.partners)}</Part>}
+      {c.sections > 0 && <Part label="More about your work">{c.sections} section{c.sections === 1 ? "" : "s"}</Part>}
+      {(c.email || c.hours) && <Part label="Contact">{[c.email, c.hours ? "opening hours" : ""].filter(Boolean).join(" · ")}</Part>}
+      {c.accent && <Part label="Main color"><span className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block h-3 w-3 rounded-full" style={{ background: c.accent }} />{c.accent}</span></Part>}
+      {c.source && <Part label="Taken from">{c.source}</Part>}
+      {c.fixes.length > 0 && (
+        <Part label="Small fixes we made">
+          <ul className="list-disc space-y-0.5 pl-5">{c.fixes.map((u, i) => <li key={i}>{u}</li>)}</ul>
+        </Part>
+      )}
+      {c.notFound.length > 0 && (
+        <Part label="Not on your website, so left out">
+          <ul className="list-disc space-y-0.5 pl-5">{c.notFound.map((u) => <li key={u}>{u}</li>)}</ul>
+        </Part>
+      )}
+      {c.noticed.length > 0 && (
+        <Part label="Worth a look">
+          <ul className="list-disc space-y-0.5 pl-5">{c.noticed.map((u) => <li key={u}>{u}</li>)}</ul>
         </Part>
       )}
     </>

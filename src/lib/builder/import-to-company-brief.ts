@@ -1,0 +1,306 @@
+import type { SiteSnapshot } from "./site-extract";
+import type { ImportResult } from "./site-import";
+import { CompanyOnboarding, validateCompanyBrief, type CompanyBriefT, type CompanyContentT, type CompanyOnboardingT } from "./company-brief";
+
+/**
+ * Turns what the website reader read into a company brief (runner vertical-packs/company). Code only, no model: the page text
+ * is cut at its own headings, each heading is sorted into a part of the site (offerings, team, partners, careers, contact,
+ * other sections) by its words, and every paragraph is kept exactly as written. The only changes are the mechanical fixes
+ * listed in `fixes` (a missing apostrophe in a small fixed list, an empty heading, the copyright year); everything else that
+ * looks off is listed in `noticed` and left as written. Page furniture (buttons, toggles, cookie notices, builder credits)
+ * is listed in `dropped`. What the site does not give is listed in `not_found` and left out: nothing is invented.
+ */
+
+export type Consent = { ownerConfirmed: true; confirmedBy: string; quote?: string } | { privateTest: true; by: string };
+type Token = { h: string } | { p: string };
+type Page = { url: string; text: string };
+
+// ---- cleaning the reader's lines ----
+
+/** Buttons, toggles and builder furniture: never content. */
+const FURNITURE = /^(show more|show less|read more|accept|contact us|apply now|submit application|send|submit|learn more|powered by|name\*?|phone\*?|email\*?|menu|more)$/i;
+const COPYRIGHT = /^copyright\s*©|^©\s*\d{4}/i;
+/** Missing apostrophes that are never a word on their own. Anything less sure goes in `noticed`. */
+const APOSTROPHES: [RegExp, string][] = [[/\btodays\b/g, "today's"], [/\bdont\b/g, "don't"], [/\bdoesnt\b/g, "doesn't"], [/\bisnt\b/g, "isn't"], [/\bdidnt\b/g, "didn't"], [/\barent\b/g, "aren't"]];
+
+const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
+const titleLike = (s: string) => words(s) <= 12 && !/[.!?:]$/.test(s.trim());
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** One page's lines as headings and paragraphs, with truncated copies and run-together lines removed. */
+export function tokens(text: string): Token[] {
+  const lines = text.split("\n").map((l) => l.replace(/​/g, "").trim()).filter(Boolean);
+  const all = lines.map((l) => l.replace(/^## /, ""));
+  const head = lines.map((l) => l.startsWith("## "));
+  // First, lines that are only other lines run together (a card's whole text in one string).
+  const runTogether = all.map((t, i) => {
+    if (head[i]) return false;
+    let rest = t;
+    for (const o of [...new Set(all.filter((o, j) => j !== i && o.length >= 3 && o.length < t.length))].sort((a, b) => b.length - a.length)) if (rest.includes(o)) rest = rest.replace(o, "");
+    return rest !== t && rest.replace(/[\s|·-]/g, "").length <= 3;
+  });
+  const out: Token[] = [];
+  all.forEach((t, i) => {
+    if (runTogether[i]) return;
+    // A cut-short copy before a "Show More" toggle: another real line starts with it.
+    if (!head[i] && all.some((o, j) => j !== i && !runTogether[j] && o.length > t.length && o.startsWith(t))) return;
+    out.push(head[i] ? { h: t } : { p: t });
+  });
+  return out;
+}
+
+// ---- sorting headings into parts of the site ----
+
+type Part = "offerings" | "team" | "partners" | "careers" | "contact" | "drop";
+const GROUPS: [Part, RegExp][] = [
+  ["drop", /^this website uses cookies/i],
+  ["offerings", /^(what we do|what we offer|our services|services|our solutions|solutions|our products|products|our offerings)[!.]?$/i],
+  ["team", /^(about us|our team|the team|team|our founders|founders|leadership|meet the team|our people|who we are)[!.]?$/i],
+  ["partners", /^(our (product |technology )?partners|partners|product partners)[!.]?$/i],
+  ["careers", /^(we'?re hiring|careers|join (our|the) team|jobs|work with us)[!.]?$/i],
+  ["contact", /^(contact( us)?|get in touch|let us help|hours|opening hours|better yet, see us in person|find us|visit us)[!.]?$/i],
+];
+const partOf = (h: string): Part | null => GROUPS.find(([, re]) => re.test(h.replace(/[’‘]/g, "'").trim()))?.[0] ?? null;
+const LEGAL = /\b(pvt\.? ltd|private limited|ltd|llc|inc|gmbh|limited|plc|llp|pty)\.?$/i;
+const PERSON = /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]+){1,3}$/;
+
+export type Mapped = {
+  content: CompanyContentT;
+  fixes: CompanyBriefT["fixes"];
+  dropped: string[];
+  noticed: string[];
+};
+
+/** The parts of the site from the pages read, word for word. The first page is the home page. */
+export function mapPages(pages: Page[], extra: { name?: string; email?: string; phone?: string; address?: string; socials?: { network: string; url: string }[] } = {}): Mapped {
+  const fixes: CompanyBriefT["fixes"] = [];
+  const dropped = new Set<string>();
+  const noticed: string[] = [];
+  const c: CompanyContentT = {
+    name: "", legal_name: null,
+    intro: { kicker: null, heading: null, text: [] },
+    offerings: { heading: null, items: [] },
+    sections: [],
+    team: { heading: null, label: null, people: [] },
+    partners: { heading: null, items: [] },
+    careers: { heading: null, subheading: null, text: [], roles: [], apply_email: null },
+    contact: { heading: null, sections: [], email: extra.email ?? null, phone: extra.phone ?? null, address: extra.address ?? null, hours: [], socials: extra.socials ?? [] },
+    proof: { results: [], clients: [], quotes: [] },
+    images: [],
+  };
+  const fix = (where: string, s: string) => {
+    let out = s;
+    for (const [re, to] of APOSTROPHES) out = out.replace(re, to);
+    if (out !== s) fixes.push({ where, from: s, to: out, why: "A missing apostrophe." });
+    return out;
+  };
+  const partnerParas: { p: string; under: string | null }[] = [];
+  const partnerNames: string[] = [];
+
+  pages.forEach((page, pageIndex) => {
+    const path = (() => { try { return new URL(page.url).pathname; } catch { return "/"; } })();
+    const home = pageIndex === 0;
+    let part: Part | "intro" | "section" | null = home ? "intro" : null;
+    let item: string | null = null;
+    let section: { heading: string; text: string[]; from?: string } | null = null;
+    let hoursNext = false;
+    for (const t of tokens(page.text)) {
+      if ("h" in t) {
+        const h = t.h;
+        hoursNext = false;
+        if (LEGAL.test(h) && words(h) <= 8) { c.legal_name ??= h; continue; }
+        const g = partOf(h);
+        if (g === "drop") { dropped.add("cookie notice"); part = "drop" as Part; continue; }
+        if (g && (home || g === "contact")) {
+          if (g === part) {
+            // A second heading of the same kind inside a part: a subheading (Join Our Team under We're Hiring!) or a contact section.
+            if (g === "careers") c.careers.subheading ??= h;
+            if (g === "contact") { if (/^(opening )?hours$/i.test(h)) hoursNext = true; else c.contact.sections.push((section = { heading: h, text: [] })); }
+            continue;
+          }
+          part = g; item = null; section = null;
+          if (g === "offerings") c.offerings.heading ??= h;
+          if (g === "team") c.team.heading ??= h;
+          if (g === "partners") c.partners.heading ??= h;
+          if (g === "careers") c.careers.heading ??= h;
+          if (g === "contact") {
+            if (/^(opening )?hours$/i.test(h)) hoursNext = true;
+            else if (/^contact( us)?$/i.test(h)) c.contact.heading ??= h;
+            else c.contact.sections.push((section = { heading: h, text: [] }));
+          }
+          continue;
+        }
+        if (part === "intro") {
+          if (!c.intro.heading && !c.intro.kicker && words(h) <= 3 && !(extra.name && plain(h) === plain(extra.name))) c.intro.kicker = h;
+          else if (!c.intro.heading) c.intro.heading = h;
+          else { part = "section"; c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }) })); }
+          continue;
+        }
+        if (part === "offerings") { c.offerings.items.push({ name: h, text: [] }); item = h; continue; }
+        if (part === "team" && PERSON.test(h)) { c.team.people.push({ name: h, role: null, bio: [] }); item = h; continue; }
+        if (part === "partners") { if (!partnerNames.includes(h)) partnerNames.push(h); item = h; continue; }
+        if (part === "contact") { c.contact.sections.push((section = { heading: h, text: [] })); continue; }
+        // Any other heading starts a section of its own, kept whole.
+        part = "section"; item = null;
+        c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }) }));
+        continue;
+      }
+      // A paragraph.
+      const raw = t.p;
+      if (FURNITURE.test(raw)) { dropped.add(/^powered by$/i.test(raw) ? "the Powered by line" : `the "${raw}" ${/show (more|less)/i.test(raw) ? "toggle" : "button"}`); continue; }
+      if (COPYRIGHT.test(raw)) {
+        if (!fixes.some((f) => f.where === "footer")) fixes.push({ where: "footer", from: raw, to: "the current year", why: "The copyright year is written by the site each year." });
+        continue;
+      }
+      if (/^this site is protected by recaptcha/i.test(raw)) { dropped.add("the reCAPTCHA notice"); continue; }
+      if (part === ("drop" as Part)) continue;
+      if (extra.email && raw.toLowerCase() === extra.email.toLowerCase()) continue; // shown as the contact email
+      if (hoursNext) { c.contact.hours.push(raw); continue; }
+      const p = fix(part ?? "page", raw);
+      if (part === "intro") c.intro.text.push(p);
+      else if (part === "offerings" && item) c.offerings.items[c.offerings.items.length - 1].text.push(p);
+      else if (part === "team") {
+        const person = c.team.people[c.team.people.length - 1];
+        // A short line with no full stop after the last bio is an empty heading (a team block with no members): dropped, and listed.
+        if (person && titleLike(p) && person.bio.length) fixes.push({ where: "team", from: p, to: "(left out)", why: "An empty heading: the source has no team members under it." });
+        else if (person) person.bio.push(p);
+        else noticed.push(`A line under ${c.team.heading ?? "the team"} has no person: "${p.slice(0, 80)}". It is left out.`);
+      } else if (part === "partners") partnerParas.push({ p, under: item });
+      else if (part === "careers") c.careers.text.push(p);
+      else if (part === "contact") (section ?? (c.contact.sections[c.contact.sections.length - 1] ??= { heading: c.contact.heading ?? "Contact", text: [] })).text.push(p);
+      else if (section) section.text.push(p);
+      else noticed.push(`A line on ${path} sits under no heading and is left out: "${p.slice(0, 80)}".`);
+    }
+  });
+
+  // Partners: the reader can lose a card's heading (a builder's hidden copies of the names), so text goes to the partner it names;
+  // text that names none continues the partner before it, except a title-like line, which starts the one partner still without text.
+  if (partnerNames.length) {
+    const texts = new Map(partnerNames.map((n) => [n, [] as string[]]));
+    let current: string | null = null;
+    const names = (p: string) => partnerNames.filter((n) => new RegExp(`\\b${plain(n).replace(/ /g, "\\s+")}`, "i").test(plain(p)));
+    for (const [i, { p, under }] of partnerParas.entries()) {
+      const named = names(p);
+      // Partners still without text, leaving out the current one and any that a later paragraph names.
+      const later = new Set(partnerParas.slice(i + 1).flatMap((x) => names(x.p)));
+      const empty = partnerNames.filter((n) => !texts.get(n)!.length && n !== current && !later.has(n));
+      if (named.length === 1) current = named[0];
+      else if (titleLike(p) && empty.length === 1 && current) {
+        noticed.push(`The text starting "${p.slice(0, 60)}" names no partner; it was matched to ${empty[0]}, the one partner with no other text. Please check.`);
+        current = empty[0];
+      } else current ??= under;
+      if (current) texts.get(current)!.push(p);
+    }
+    // In the order their text appears on the site (a lost heading can put a name early); names with no text last.
+    const firstAt = (n: string) => { const t = texts.get(n)!; return t.length ? partnerParas.findIndex((x) => x.p === t[0]) : Infinity; };
+    c.partners.items = [...partnerNames].sort((a, b) => firstAt(a) - firstAt(b)).map((n) => ({ name: n, text: texts.get(n)!, link: null }));
+  }
+
+  // The name the site writes in its own hero wins over the reader's copy (which may be the page title).
+  c.name = (c.intro.heading ?? extra.name ?? c.legal_name ?? "").trim();
+  if (!c.contact.email && extra.email) c.contact.email = extra.email;
+  c.careers.apply_email = c.careers.heading ? c.contact.email : null;
+  c.sections = c.sections.filter((s) => s.text.length);
+  c.contact.sections = c.contact.sections.filter((s) => s.text.length);
+  return { content: c, fixes, dropped: [...dropped], noticed };
+}
+
+/** Image addresses from the reader: kept for the record, never used until the owner says so (use: false). */
+function images(snap: Pick<SiteSnapshot, "images">): CompanyContentT["images"] {
+  return (snap.images ?? []).filter((i) => /^https:\/\//.test(i.src)).slice(0, 12).map((i) => {
+    const small = /rs=w:(\d+)/.exec(i.src);
+    const logo = /\.svg\b/i.test(i.src);
+    return { src: i.src.slice(0, 500), role: logo ? "logo" : "picture", use: false, note: logo ? "The logo file" : /\/stock\//.test(i.src) ? `A stock picture${small ? `, ${small[1]} px wide` : ""}` : "A picture from the site" };
+  });
+}
+
+/** The look from the onboarding inputs: Editorial, the brand color as an owner choice. */
+function look(o: CompanyOnboardingT): CompanyBriefT["look"] {
+  return {
+    mode: "light",
+    direction: "Editorial",
+    accent: o.brand_color,
+    owner_choices: o.brand_color ? [{ part: "accent", value: o.brand_color, owner_words: "Our brand color, set at onboarding." }] : [],
+    should_feel: ["established", o.tone.includes("approachable") ? "approachable" : "clear", "calm"],
+    should_not_look_like: ["a corporate firm", "a SaaS landing page", "a website-builder template"],
+  };
+}
+
+/** Onboarding inputs with the site's own facts filling what was not set: visitor goal from the contact details, vertical from the reader. */
+export function onboardingFor(given: Partial<CompanyOnboardingT>, content: CompanyContentT, readerKind?: string): CompanyOnboardingT {
+  const visitor_goal = given.visitor_goal ?? (content.contact.email ? "email" : content.contact.phone ? "call" : "visit");
+  const vertical = given.vertical ?? readerKind;
+  if (!vertical) throw new Error("Say what kind of company this is (onboarding vertical): the site did not say.");
+  const r = CompanyOnboarding.safeParse({ ...given, vertical, visitor_goal, language: "en", tone_assumed: given.tone ? (given.tone_assumed ?? false) : true });
+  if (!r.success) { const i = r.error.issues[0]; throw new Error(`The onboarding input ${i.path.join(".")} is not right: ${i.message}`); }
+  return r.data;
+}
+
+/**
+ * The company brief from a crawl. The caller must pass proof that the owner (or someone they allowed) said the site can be used.
+ * `result` is the reader's mapped result when there is one (the business name and facts the model copied); the structure comes from the page text.
+ */
+export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages" | "emails" | "phones" | "socials" | "images">, consent: Consent, given: Partial<CompanyOnboardingT> = {}, result?: Pick<ImportResult, "name" | "kind" | "address" | "phone" | "email">): { brief: CompanyBriefT; notFound: string[] } {
+  const isTest = "privateTest" in consent && consent.privateTest === true && !!consent.by;
+  const isOwner = "ownerConfirmed" in consent && consent.ownerConfirmed === true && !!consent.confirmedBy;
+  if (!isTest && !isOwner) throw new Error("The owner has not confirmed that this site can be used.");
+  const pages = snap.pages.map((p) => ({ url: p.url, text: p.text }));
+  const mapped = mapPages(pages, {
+    name: result?.name, email: snap.emails[0] ?? result?.email, phone: snap.phones[0] ?? result?.phone, address: result?.address,
+    socials: snap.socials.filter((s) => /^https:\/\//.test(s.url)).map((s) => ({ network: s.network, url: s.url })),
+  });
+  const c = { ...mapped.content, images: images(snap) };
+  if (!c.name) throw new Error("The site gave no name, so there is nothing to build from yet.");
+  const onboarding = onboardingFor(given, c, result?.kind);
+  c.team.label = onboarding.team_label;
+  if (onboarding.visitor_goal === "email" && !c.contact.email) throw new Error("The visitor goal is email, but the site gives no email address.");
+
+  const notFound: string[] = [];
+  const miss = (cond: boolean, what: string) => { if (cond) notFound.push(what); };
+  miss(!c.proof.results.length, "results with numbers");
+  miss(!c.proof.clients.length, "client names");
+  miss(!c.proof.quotes.length, "testimonials");
+  miss(!c.contact.address, "street address");
+  miss(!c.contact.phone, "phone number");
+  miss(c.team.people.length > 0, "team photos");
+  miss(c.team.people.length > 0 && c.team.people.every((p) => !p.role), "team roles");
+  miss(c.partners.items.length > 0, "partner logos");
+  miss(c.partners.items.some((p) => !p.link), "partner links");
+  miss(!c.images.some((i) => i.role === "picture" && !/stock/i.test(i.note ?? "")), "pictures of your own (the site has only stock pictures)");
+  miss(!c.offerings.items.length, "what you offer");
+  miss(!c.team.people.length, "your team");
+  if (c.contact.sections.some((s) => /in person|visit/i.test(s.heading)) && !c.contact.address) mapped.noticed.push(`"${c.contact.sections.find((s) => /in person|visit/i.test(s.heading))!.heading}" invites a visit, but the site gives no address.`);
+  if (c.careers.heading && !c.careers.roles.length) mapped.dropped.push("the job application form (it sent to the old site's form service): applications now go by email");
+
+  const off: CompanyBriefT["blocks"]["off"] = [];
+  if (!c.proof.results.length && !c.proof.clients.length && !c.proof.quotes.length) off.push("proof");
+  if (!c.offerings.items.length) off.push("offerings");
+  if (!c.sections.length) off.push("story");
+  if (!c.partners.items.length) off.push("partners");
+  if (!c.team.people.length) off.push("team");
+  if (!c.careers.text.length) off.push("careers");
+
+  const by = isTest ? (consent as { by: string }).by : (consent as { confirmedBy: string }).confirmedBy;
+  const at = new Date().toISOString();
+  const brief = {
+    schema_version: "1.0" as const,
+    purpose: isTest
+      ? `Private test: a brief from a public website (${snap.rootUrl}) to try the tool. The owner has not been asked, so it must not be published.`
+      : `A company site rebuilt from the owner's own website (${snap.rootUrl}), used with the owner's confirmation. The words are the company's own, copied as written; anything the site did not give is left out and listed under not_found.`,
+    site: { name: c.name, kind: "company" as const, source_url: snap.rootUrl, language: "en" as const },
+    onboarding,
+    consent: isTest ? { private_test: true as const, by, at } : { owner_confirmed: true as const, confirmed_by: by, at, ...((consent as { quote?: string }).quote ? { quote: (consent as { quote?: string }).quote } : {}) },
+    ...(isTest ? { private_test: true } : {}),
+    look: look(onboarding),
+    blocks: { off },
+    content: c,
+    source: { pages },
+    fixes: mapped.fixes,
+    dropped: [...new Set(mapped.dropped)],
+    not_found: notFound,
+    noticed: mapped.noticed,
+  };
+  const v = validateCompanyBrief(brief);
+  if (!v.ok) throw new Error(v.error);
+  return { brief: v.brief, notFound };
+}

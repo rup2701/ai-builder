@@ -81,9 +81,10 @@ export function nameCandidates(siteName: string, rand: () => string = () => rand
  * What a brief's kind means for the build: which pack's specs the runner uses, what the sentence it is given says,
  * and whether the site is static (no owner area, so no sign-in and no password at deploy).
  */
-export function packFor(brief: Record<string, unknown>): { id: "waitlist" | "showcase" | "local"; specs: string; label: string; static: boolean } {
+export function packFor(brief: Record<string, unknown>): { id: "waitlist" | "showcase" | "local" | "company"; specs: string; label: string; static: boolean } {
   const kind = (brief.site as { kind?: string } | undefined)?.kind;
   if (kind === "product-showcase" || kind === "saas-showcase") return { id: "showcase", specs: "vertical-packs/product-showcase/specs", label: "product showcase", static: true };
+  if (kind === "company") return { id: "company", specs: "vertical-packs/company/specs", label: "company", static: true };
   if (kind === "local-business") {
     const type = (brief.site as { business_type?: string } | undefined)?.business_type;
     return { id: "local", specs: "vertical-packs/local-business/specs", label: type && /^[a-z ]{3,30}$/i.test(type) ? type.toLowerCase() : "local business", static: true };
@@ -114,6 +115,18 @@ export const isPrivateTest = (brief: Record<string, unknown>): boolean => packFo
 export const wantsAdmin = (brief: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env): boolean =>
   packFor(brief).id === "local" && !isPrivateTest(brief) && env.WORKER_RESTAURANT_ADMIN !== "off";
 
+/**
+ * What Scout says when a company site is live: what it could not find on the old site, offered as normal changes. Fixed text with
+ * the brief's own lists; no questions to answer first.
+ */
+export function companyReadyText(brief: Record<string, unknown>): string {
+  const nf = ((brief.not_found as string[] | undefined) ?? []).filter((n) => !/^(what you offer|your team)$/.test(n));
+  const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  return nf.length
+    ? `Your site is live, in your own words from your old site. I couldn't find these there, so they are not on it yet: ${list(nf)}. If you have any of them, tell me in the chat, for example “add our address: …”, and I'll show you the change before it goes live.`
+    : "Your site is live, in your own words from your old site. Tell me in the chat if you want anything changed, and I'll show you the change before it goes live.";
+}
+
 /** The "Check these before you share it" list, built from the brief by code, not by the model. */
 export function checklist(brief: Record<string, unknown>): string[] {
   const c = briefCard(brief);
@@ -142,6 +155,16 @@ export function checklist(brief: Record<string, unknown>): string[] {
     for (const a of (brief.assumptions as string[] | undefined) ?? []) if (fromSite || !/copied from your website/.test(a)) items.push(a);
     if (fromSite) items.push("The menu, hours, text and pictures were copied from your website. Read the menu and prices once against your own copy before you share it.");
     else items.push("Everything on the page is what you typed in the chat. Read it once before you share it. You can add the menu, photos and the rest later.");
+    return items;
+  }
+  if (kind === "company") {
+    // A company site is the company's own words from its old site: the list is what was left out, what was fixed, and what to look at.
+    const nf = (brief.not_found as string[] | undefined) ?? [];
+    const fixes = (brief.fixes as { where?: string; from?: string; to?: string; why?: string }[] | undefined) ?? [];
+    if (nf.length) items.push(`Not on your old site, so left off the new one: ${nf.join(", ")}. Tell me in the chat if you want any of them added.`);
+    for (const f of fixes) items.push(f.where === "footer" ? "The copyright line now shows the current year." : f.to === "(left out)" ? `Left out an empty heading: "${f.from}".` : `Fixed: "${f.from}" now reads "${f.to}".`);
+    for (const n of (brief.noticed as string[] | undefined) ?? []) items.push(n);
+    items.push("Every sentence on the site is copied from your old site. Read each page once before you share it.");
     return items;
   }
   if (kind === "product-showcase" || kind === "saas-showcase") {
@@ -462,6 +485,8 @@ async function publishSite(db: Db, job: Job, c: PublishCtx): Promise<{ url: stri
         ? "The private test is built and deployed behind a login. It is not published. Open it after signing in, and delete it when you are done."
         : packFor(brief).id === "local"
         ? `Your site is live. Read the list under it, check the menu and prices against your own copy, then share it.${wantsAdmin(brief, env) ? " I am adding your owner area now, where you can edit the menu and see table requests. It takes a few minutes, and your public site stays live the whole time." : ""} Changing the site from this chat is not ready for restaurant sites yet.`
+        : packFor(brief).id === "company"
+        ? companyReadyText(brief)
         : "Your site is live. Ask me anything about the page, or tell me what to change, for example “make the closing headline shorter”. I'll show you before and after." },
     ],
     nextId: s.nextId + 2,

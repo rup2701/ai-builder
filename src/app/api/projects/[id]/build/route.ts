@@ -34,6 +34,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (state.sitePack === "local" && process.env.ENABLE_LOCAL_BUILD !== "1") {
     return NextResponse.json({ error: "Building restaurant sites is not switched on yet. Your brief is saved and will be ready when it is." }, { status: 409 });
   }
+  if (state.sitePack === "company" && process.env.ENABLE_COMPANY_PACK !== "1") {
+    return NextResponse.json({ error: "Building company sites is not switched on yet. Your brief is saved and will be ready when it is." }, { status: 409 });
+  }
 
   const running = await db
     .select({ id: schema.jobs.id })

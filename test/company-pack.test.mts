@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { importToCompanyBrief, mapPages, tokens } from "../src/lib/builder/import-to-company-brief";
+import { validateCompanyBrief } from "../src/lib/builder/company-brief";
+import { makeCompanyInterviewer, linkIn, colorIn, COMPANY_ASK_LINK } from "../src/lib/agents/company-interviewer";
+import type { CompanyRead } from "../src/lib/builder/read-website";
+import { briefCard, companyCard, isCompany, normalizePack } from "../src/lib/builder/site-brief";
+import { planSubpages } from "../src/lib/builder/site-extract";
+import { checklist, companyReadyText, packFor } from "../worker/site-build";
+import { initialState } from "../src/lib/workspace/state";
+import type { WorkspaceState } from "../src/lib/workspace/types";
+
+/**
+ * The company pack (runner vertical-packs/company): a made-up company whose pages, as the website reader returns them, have the
+ * same quirks as a real website-builder site: cut-short copies before a Show More toggle, a card's text run together in one line,
+ * a partner heading lost to the builder's hidden copies of the names, an empty heading, a copyright line and a cookie notice.
+ */
+let failed = 0;
+async function test(name: string, fn: () => Promise<void> | void) {
+  try { await fn(); console.log("PASS", name); } catch (e) { failed++; console.log("FAIL", name, e); }
+}
+
+const BIO = "Mira taught reading for twelve years before starting Larkfield. She writes most of our programmes and still visits a classroom every week.";
+const HOME = [
+  "## Welcome to",
+  "## Larkfield Learning",
+  "We write reading programmes that todays teachers enjoy using.",
+  "Contact Us",
+  "## What we do",
+  "## Reading programmes",
+  "Graded books and lesson plans for ages five to eleven.",
+  "## Teacher workshops",
+  "Half-day sessions on phonics and reading for pleasure.",
+  "## About Us",
+  "## Mira Holt",
+  BIO.slice(0, 60),
+  "Show More",
+  BIO,
+  "Show Less",
+  "## Tom Reyes",
+  "Tom runs our workshops and the school visits.",
+  "Meet our team of Experts",
+  "## Our Partners",
+  "## Brightpage",
+  "## Inkwell Press",
+  "The Brightpage app gives each child books at the right level. Brightpage is used in many schools.",
+  "## Storyloop",
+  "Storyloop turns a printed book into an audio story.",
+  "Award-winning children's books in print and digital",
+  "Our books are chosen by teachers, for teachers. Whatever you need in class, we have a title for it.",
+  "We're Hiring!Join Our TeamIf you would like to work with us, write to us and attach your CV.",
+  "## We're Hiring!",
+  "## Join Our Team",
+  "If you would like to work with us, write to us and attach your CV.",
+  "Contact UsBetter yet, see us in person!We love visitors, so drop in during office hours.Larkfield Learning Ltdhello@larkfield.example",
+  "## Better yet, see us in person!",
+  "We love visitors, so drop in during office hours.",
+  "## Larkfield Learning Ltd",
+  "hello@larkfield.example",
+  "Copyright © 2021 Larkfield Learning - All Rights Reserved.Powered by",
+  "Copyright © 2021 Larkfield Learning - All Rights Reserved.",
+  "Powered by",
+  "## This website uses cookies.",
+  "We use cookies to analyze website traffic.",
+  "Accept",
+].join("\n");
+const CONTACT = ["## Contact Us", "## Let us help!", "Tell us what you need and we will reply soon.", "## Larkfield Learning Ltd", "## Hours", "Monday - Friday: 9am - 5pm", "Saturday - Sunday: Closed", "Copyright © 2021 Larkfield Learning - All Rights Reserved."].join("\n");
+const WORK = ["About UsWhy we do it!We think every child should love a book.", "## About Us", "## Why we do it!", "We think every child should love a book."].join("\n");
+const pages = [
+  { url: "https://larkfield.example/", title: "Larkfield", text: HOME },
+  { url: "https://larkfield.example/contact-us", title: "Contact", text: CONTACT },
+  { url: "https://larkfield.example/what-we-do", title: "What we do", text: WORK },
+];
+const snap = { rootUrl: "https://larkfield.example/", pages, emails: ["hello@larkfield.example"], phones: [], socials: [{ network: "linkedin", url: "https://www.linkedin.com/company/larkfield" }], images: [{ src: "https://img.example/stock/1/:/rs=w:365,h:365", alt: "" }] };
+const owner = { ownerConfirmed: true as const, confirmedBy: "owner@larkfield.example" };
+const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+
+await test("cut-short copies and lines run together are dropped; the full lines stay", () => {
+  const t = tokens(HOME).map((x) => ("h" in x ? `# ${x.h}` : x.p));
+  assert.ok(!t.includes(BIO.slice(0, 60)), "the cut-short bio is gone");
+  assert.equal(t.filter((x) => x === BIO).length, 1, "the full bio stays once");
+  assert.ok(!t.some((x) => x.startsWith("We're Hiring!Join")), "a card run together into one line is gone");
+  assert.ok(t.includes("Copyright © 2021 Larkfield Learning - All Rights Reserved."), "the real copyright line stays, so it can be listed as a fix");
+});
+
+await test("the pages are sorted into the parts of the site, word for word", () => {
+  const { content: c } = mapPages(pages, { email: "hello@larkfield.example" });
+  assert.equal(c.name, "Larkfield Learning");
+  assert.equal(c.legal_name, "Larkfield Learning Ltd");
+  assert.deepEqual(c.intro, { kicker: "Welcome to", heading: "Larkfield Learning", text: ["We write reading programmes that today's teachers enjoy using."] });
+  assert.deepEqual(c.offerings.items.map((i) => i.name), ["Reading programmes", "Teacher workshops"]);
+  assert.deepEqual(c.team.people.map((p) => [p.name, p.role, p.bio]), [["Mira Holt", null, [BIO]], ["Tom Reyes", null, ["Tom runs our workshops and the school visits."]]]);
+  assert.deepEqual(c.careers, { heading: "We're Hiring!", subheading: "Join Our Team", text: ["If you would like to work with us, write to us and attach your CV."], roles: [], apply_email: "hello@larkfield.example" });
+  assert.equal(c.contact.heading, "Contact Us");
+  assert.deepEqual(c.contact.sections.map((s) => s.heading), ["Better yet, see us in person!", "Let us help!"]);
+  assert.deepEqual(c.contact.hours, ["Monday - Friday: 9am - 5pm", "Saturday - Sunday: Closed"]);
+  assert.deepEqual(c.sections, [{ heading: "Why we do it!", text: ["We think every child should love a book."], from: "/what-we-do" }], "another page's sections are kept whole; an empty one is dropped");
+});
+
+await test("partner text goes to the partner it names, even when the reader lost a heading", () => {
+  const { content: c, noticed } = mapPages(pages);
+  const by = Object.fromEntries(c.partners.items.map((p) => [p.name, p.text]));
+  assert.deepEqual(by["Brightpage"], ["The Brightpage app gives each child books at the right level. Brightpage is used in many schools."]);
+  assert.deepEqual(by["Storyloop"], ["Storyloop turns a printed book into an audio story."]);
+  assert.deepEqual(by["Inkwell Press"], ["Award-winning children's books in print and digital", "Our books are chosen by teachers, for teachers. Whatever you need in class, we have a title for it."]);
+  assert.deepEqual(c.partners.items.map((p) => p.name), ["Brightpage", "Storyloop", "Inkwell Press"], "in the order their text appears");
+  assert.ok(noticed.some((n) => /Inkwell Press/.test(n) && /check/i.test(n)), "the match is listed for the owner to check");
+});
+
+await test("only the listed mechanical fixes are made, and furniture is listed as dropped", () => {
+  const { fixes, dropped } = mapPages(pages);
+  assert.deepEqual(fixes.map((f) => f.where), ["intro", "team", "footer"]);
+  assert.equal(fixes[1].from, "Meet our team of Experts");
+  assert.match(fixes[2].from, /^Copyright © 2021/);
+  for (const d of ["the \"Contact Us\" button", "the \"Show More\" toggle", "the Powered by line", "cookie notice", "the \"Accept\" button"]) assert.ok(dropped.includes(d), d);
+});
+
+await test("the brief: owner confirmed, every word from the source, proof off, the brand color as an owner choice", () => {
+  const { brief, notFound } = importToCompanyBrief(snap, owner, { vertical: "education services", brand_color: "#483d8b", team_label: "Founders" });
+  assert.ok(validateCompanyBrief(brief).ok);
+  const source = pages.map((p) => p.text.replace(/^## /gm, "")).join("\n") + brief.fixes.map((f) => f.to).join("\n");
+  const content = { ...brief.content, team: { ...brief.content.team, label: null }, images: [], contact: { ...brief.content.contact, socials: [] }, sections: brief.content.sections.map(({ from: _from, ...rest }) => rest) };
+  for (const s of strings(content)) assert.ok(source.includes(s), `not in the source: ${s}`);
+  assert.deepEqual(brief.blocks.off, ["proof"]);
+  assert.equal(brief.look.direction, "Editorial");
+  assert.deepEqual(brief.look.owner_choices, [{ part: "accent", value: "#483d8b", owner_words: "Our brand color, set at onboarding." }]);
+  assert.equal(brief.onboarding.visitor_goal, "email", "the site gives an email, so visitors are asked to email");
+  assert.equal(brief.onboarding.tone_assumed, true);
+  for (const n of ["results with numbers", "client names", "testimonials", "street address", "phone number", "team photos", "partner logos"]) assert.ok(notFound.includes(n), n);
+  assert.ok(brief.noticed.some((n) => /invites a visit/.test(n)), "a visit invitation with no address is noticed");
+  assert.equal(brief.content.images[0].use, false, "pictures are never used until the owner says so");
+});
+
+await test("the brief refuses without consent, without a vertical, and an email goal with no email", () => {
+  assert.throws(() => importToCompanyBrief(snap, {} as never, { vertical: "tutoring" }), /confirmed/);
+  assert.throws(() => importToCompanyBrief(snap, owner, {}), /vertical/);
+  assert.throws(() => importToCompanyBrief({ ...snap, emails: [], pages: pages.map((p) => ({ ...p, text: p.text.replace(/hello@larkfield\.example/g, "") })) }, owner, { vertical: "tutoring", visitor_goal: "email" }), /no email/);
+  assert.throws(() => importToCompanyBrief(snap, owner, { vertical: "tutoring", brand_color: "purple" }), /brand_color is not right/);
+  const t = importToCompanyBrief(snap, { privateTest: true, by: "admin" }, { vertical: "tutoring" }).brief;
+  assert.equal(t.private_test, true);
+});
+
+await test("the reader reads What we do, team, partners and careers pages", () => {
+  const { chosen } = planSubpages([{ href: "https://larkfield.example/what-we-do", text: "What we do" }, { href: "https://larkfield.example/careers", text: "Careers" }, { href: "https://larkfield.example/blog", text: "Blog" }], "https://larkfield.example/");
+  assert.deepEqual(chosen, ["https://larkfield.example/what-we-do", "https://larkfield.example/careers"]);
+});
+
+// ---- the Builder flow: link, what was found, yes, brief ----
+const read = async (): Promise<CompanyRead> => ({ snap, facts: { name: "Larkfield", kind: "reading programmes" }, costUsd: 0.003, inputTokens: 100, outputTokens: 50 });
+const start = (): WorkspaceState => ({ ...initialState(), msgs: [], nextId: 1, phase: "intake", sitePack: "company" });
+const last = (s: WorkspaceState) => (s.msgs[s.msgs.length - 1] as { text: string }).text;
+
+await test("company flow: a link is read and the owner sees what was found and what was not", async () => {
+  const ai = makeCompanyInterviewer(read);
+  const r = await ai.turn(start(), "our site is larkfield.example");
+  assert.match(last(r.state), /Reading programmes and Teacher workshops/);
+  assert.match(last(r.state), /Mira Holt and Tom Reyes/);
+  assert.match(last(r.state), /Not on your site.*street address/s);
+  assert.match(last(r.state), /Is this your company's website/);
+  assert.ok(!r.state.site?.brief, "nothing is saved before the owner says yes");
+  assert.equal(r.usage?.costUsd, 0.003);
+});
+
+await test("company flow: yes saves the brief, with a brand color typed in the answer", async () => {
+  const ai = makeCompanyInterviewer(read);
+  const a = await ai.turn(start(), "https://larkfield.example");
+  const b = await ai.turn(a.state, "Yes, it's ours. Use #483D8B please");
+  const brief = b.state.site?.brief as { look: { accent: string }; consent: { quote: string } } | undefined;
+  assert.equal(b.state.phase, "summary");
+  assert.equal(brief?.look.accent, "#483d8b");
+  assert.match(brief!.consent.quote, /Yes, it's ours/);
+  assert.match(last(b.state), /brief is saved/);
+  const c = await ai.turn(b.state, "what now?");
+  assert.match(last(c.state), /Press Build my site/);
+});
+
+await test("company flow: no, an unclear answer and a missing link save nothing", async () => {
+  const ai = makeCompanyInterviewer(read);
+  assert.equal(last((await ai.turn(start(), "hello")).state), COMPANY_ASK_LINK);
+  const a = await ai.turn(start(), "larkfield.example");
+  const no = await ai.turn(a.state, "No, it is not mine");
+  assert.ok(!no.state.site?.brief);
+  assert.match(last(no.state), /owner says it can be used/);
+  const same = await ai.turn(a.state, "yes, larkfield.example is ours");
+  assert.ok(same.state.site?.brief, "the same site named in a yes is an answer, not a new read");
+  const notAdmin = await ai.turn(a.state, "this is a private test");
+  assert.ok(!notAdmin.state.site?.brief, "only admins may save a private test");
+  const admin = await ai.turn(a.state, "this is a private test", { isAdmin: true, userEmail: "rp@example.com" });
+  assert.equal((admin.state.site?.brief as { private_test?: boolean }).private_test, true);
+});
+
+await test("links and colors are found in plain messages", () => {
+  assert.equal(linkIn("see whitecubelearning.com please"), "https://whitecubelearning.com");
+  assert.equal(linkIn("http://a.example/x."), "https://a.example/x");
+  assert.equal(linkIn("mail me at a@b.com"), null);
+  assert.equal(colorIn("brand #483D8B"), "#483d8b");
+  assert.equal(colorIn("no color"), null);
+});
+
+await test("pack helpers, the side pane card and the worker know the company pack", () => {
+  assert.equal(normalizePack("company"), "company");
+  assert.ok(isCompany("company"));
+  const { brief } = importToCompanyBrief(snap, owner, { vertical: "education services" });
+  const b = brief as unknown as Record<string, unknown>;
+  assert.equal(briefCard(b).name, "Larkfield Learning", "the general card does not break on a company brief");
+  const cc = companyCard(b);
+  assert.deepEqual([cc.name, cc.offerings.length, cc.people.length, cc.partners.length], ["Larkfield Learning", 2, 2, 3]);
+  assert.deepEqual(packFor(b), { id: "company", specs: "vertical-packs/company/specs", label: "company", static: true });
+  const items = checklist(b);
+  assert.ok(items.some((i) => /Not on your old site.*street address/.test(i)));
+  assert.ok(items.some((i) => /current year/.test(i)));
+  assert.ok(items.some((i) => /today's/.test(i)));
+  assert.match(companyReadyText(b), /couldn't find these.*testimonials/s);
+  assert.doesNotMatch(companyReadyText(b), /\?$/, "no questions to answer first");
+});
+
+if (failed) { console.log(`${failed} failed`); process.exit(1); }

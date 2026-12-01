@@ -153,18 +153,40 @@ export const LocalBusinessBrief = z
   });
 
 export type SiteBriefT = z.infer<typeof SiteBrief>;
-export type SitePack = "waitlist" | "showcase" | "local";
+export type SitePack = "waitlist" | "showcase" | "local" | "company";
 
-/** "saas" is the old name of the showcase pack; projects started under it keep working. "local" is the local business pack (a restaurant first). */
+/** "saas" is the old name of the showcase pack; projects started under it keep working. "local" is the local business pack (a restaurant first). "company" is a small company's site rebuilt from its own website. */
 export const normalizePack = (p?: string | null): SitePack =>
-  p === "showcase" || p === "saas" || p === "product-showcase" ? "showcase" : p === "local" || p === "local-business" ? "local" : "waitlist";
+  p === "showcase" || p === "saas" || p === "product-showcase" ? "showcase" : p === "local" || p === "local-business" ? "local" : p === "company" ? "company" : "waitlist";
 
 /** The value to carry in a link (?pack=...) for a pack other than the waitlist one, or nothing. */
-export const packParam = (p?: string | null): "showcase" | "local" | undefined => {
+export const packParam = (p?: string | null): "showcase" | "local" | "company" | undefined => {
   const n = normalizePack(p);
   return n === "waitlist" ? undefined : n;
 };
 export const isLocal = (p?: string | null) => normalizePack(p) === "local";
+export const isCompany = (p?: string | null) => normalizePack(p) === "company";
+
+/** What the company brief holds, in short, for the side pane: what was read, what was fixed, what was not found. Never throws. */
+export function companyCard(b: Record<string, unknown>) {
+  const c = (b.content ?? {}) as Record<string, any>;
+  const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+  return {
+    name: String((b.site as { name?: string } | undefined)?.name ?? c.name ?? ""),
+    source: String((b.site as { source_url?: string } | undefined)?.source_url ?? ""),
+    privateTest: b.private_test === true,
+    offerings: arr(c.offerings?.items).map((i: { name?: string }) => String(i?.name ?? "")).filter(Boolean),
+    people: arr(c.team?.people).map((p: { name?: string }) => String(p?.name ?? "")).filter(Boolean),
+    partners: arr(c.partners?.items).map((p: { name?: string }) => String(p?.name ?? "")).filter(Boolean),
+    sections: arr(c.sections).length,
+    email: typeof c.contact?.email === "string" ? c.contact.email : "",
+    hours: arr(c.contact?.hours).length > 0,
+    accent: String((b.look as { accent?: string } | undefined)?.accent ?? ""),
+    fixes: arr(b.fixes).map((f: { from?: string; to?: string; why?: string }) => `${f?.why ?? ""}`.trim()).filter(Boolean),
+    notFound: arr(b.not_found).map(String),
+    noticed: arr(b.noticed).map(String),
+  };
+}
 
 /** A link asked for the product showcase pack (pack=showcase, product-showcase or the old saas). */
 export const isShowcase = (p?: string | null) => normalizePack(p) === "showcase";
@@ -198,7 +220,8 @@ export const siteSlug = (name: string) =>
 
 /** Short readable pieces for the brief card. Missing parts come back empty, never throw. */
 export function briefCard(b: Record<string, unknown>) {
-  const blocks = ((b.blocks as Record<string, unknown>[] | undefined) ?? []);
+  // A company brief's blocks is { off: [...] }, not a list of blocks.
+  const blocks = Array.isArray(b.blocks) ? (b.blocks as Record<string, unknown>[]) : [];
   const get = (t: string) => blocks.find((x) => x.type === t) as Record<string, any> | undefined;
   const hero = get("hero"), preview = get("preview") ?? get("visual"), tools = get("integrations");
   const pills = get("pills") ?? get("benefits_bento");
