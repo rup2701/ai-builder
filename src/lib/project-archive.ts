@@ -43,7 +43,7 @@ export async function isArchived(db: Db, projectId: string): Promise<boolean> {
 }
 
 /**
- * Another project that uses an address. sameOwner: it is the same person's, so its name can be shown; another person's
+ * Another project that uses an address. sameOwner: it is the same team's, so its name can be shown; another team's
  * project is never named. archived: it is archived, and its site is still online at that address.
  */
 export type Claim = { id: string; title: string; createdAt: Date; sameOwner: boolean; archived: boolean };
@@ -55,7 +55,7 @@ export type Claim = { id: string; title: string; createdAt: Date; sameOwner: boo
  */
 export async function addressClaim(db: Db, address: string, exceptProjectId: string, opts: { includeArchived?: boolean } = {}): Promise<Claim | null> {
   const { rows } = await db.query(
-    `SELECT id, title, created_at, archived_at IS NOT NULL AS archived, owner_id = (SELECT owner_id FROM projects WHERE id = $2) AS same_owner
+    `SELECT id, title, created_at, archived_at IS NOT NULL AS archived, team_id = (SELECT team_id FROM projects WHERE id = $2) AS same_owner
        FROM projects WHERE ${opts.includeArchived ? "" : "archived_at IS NULL AND "}id <> $2 AND ${ADDRESS_SQL} = $1
       ORDER BY archived_at NULLS FIRST LIMIT 1`,
     [address.toLowerCase(), exceptProjectId],

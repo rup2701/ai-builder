@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/db";
 import { getUser } from "@/lib/session";
-import { loadOwned } from "@/lib/projects";
+import { loadProject } from "@/lib/projects";
 import { isAdmin } from "@/lib/admin";
 import { readDesignBrief, renderTileFor, tileState } from "@/lib/design-brief-store";
 import type { WorkspaceState } from "@/lib/workspace/types";
@@ -17,7 +17,7 @@ async function load(ctx: { params: Promise<{ id: string }> }) {
   const user = await getUser();
   if (!user || !isAdmin(user)) return null;
   const { id } = await ctx.params;
-  const p = await loadOwned(id, user.id);
+  const p = await loadProject(id, user.id);
   if (!p) return null;
   const brief = ((p.state as WorkspaceState).site?.brief ?? null) as Record<string, unknown> | null;
   return { p, brief };

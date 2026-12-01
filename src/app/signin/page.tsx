@@ -96,7 +96,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
                     className="mt-1.5 h-11 uppercase tracking-wide placeholder:normal-case placeholder:tracking-normal"
                   />
                   <p id="code-hint" className="mt-1.5 text-xs text-foreground/72">
-                    First time here? Enter the code you were sent. Signing in again? Leave it empty.
+                    First time here? Enter the code you were sent. Added to a team, or signing in again? Leave it empty.
                   </p>
                 </div>
                 <Button type="submit" variant="outline" className="h-11 w-full gap-3 border-[#dadce0] bg-white text-[#1f1f1f] hover:bg-[#f8f9fa] hover:text-[#1f1f1f]">

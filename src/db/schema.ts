@@ -27,11 +27,39 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Teams: a team owns projects, and every member can work on all of them. Everyone who can sign in on their own (ALLOWED_EMAILS
+ * or an access code) gets a personal team at sign-in. The owner adds and removes members by email; a member needs no code.
+ */
+export const teams = pgTable("teams", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** owner | member. Only the owner adds or removes members and archives or restores projects. */
+    role: text("role").notNull().default("member"),
+    addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("team_members_team_user_uq").on(t.teamId, t.userId), index("team_members_user_idx").on(t.userId)],
+);
+
 export const projects = pgTable(
   "projects",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Who made the project. Build and site emails go to them. Access comes from the team, not from this. */
     ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The team that owns the project. Every member of it can open and change it. */
+    teamId: uuid("team_id").notNull().references(() => teams.id),
     title: text("title").notNull().default("New project"),
     /** "store" for now. The builder is general; each kind has its own templates. */
     kind: text("kind").notNull().default("store"),
@@ -53,6 +81,7 @@ export const projects = pgTable(
   },
   (t) => [
     index("projects_owner_idx").on(t.ownerId),
+    index("projects_team_idx").on(t.teamId),
     // One active project per site address. The expression is ADDRESS_SQL in src/lib/project-archive.ts; keep the two the same.
     uniqueIndex("projects_active_address_uq")
       .on(sql`substring(lower(${t.state} #>> '{site,build,url}') from '^https?://([^/:?#]+)')`)

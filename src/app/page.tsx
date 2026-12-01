@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, getTableColumns } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getUser } from "@/lib/session";
 import AppShell from "@/components/app/AppShell";
@@ -24,9 +24,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ i
 
   // A site that is being built right now, so a person who left the tab can get back to it in one click.
   const [building] = await db
-    .select()
+    .select(getTableColumns(schema.projects))
     .from(schema.projects)
-    .where(and(eq(schema.projects.ownerId, user.id), eq(schema.projects.kind, "site"), eq(schema.projects.status, "building")))
+    .innerJoin(schema.teamMembers, and(eq(schema.teamMembers.teamId, schema.projects.teamId), eq(schema.teamMembers.userId, user.id)))
+    .where(and(eq(schema.projects.kind, "site"), eq(schema.projects.status, "building")))
     .orderBy(desc(schema.projects.updatedAt))
     .limit(1);
   const step = building ? PROGRESS_STEPS[siteProgress(building.state as WorkspaceState).active] : null;
