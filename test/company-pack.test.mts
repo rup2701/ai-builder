@@ -139,6 +139,22 @@ await test("the brief refuses without consent, without a vertical, and an email 
   assert.equal(t.private_test, true);
 });
 
+await test("a wrong article (an unique) is a mechanical fix, listed with its reason, also in partner text", () => {
+  const page = { url: "https://larkfield.example/", title: "Larkfield", text: ["## Welcome to", "## Larkfield Learning", "We give each child an unique path.", "## Our Partners", "## Brightpage", "Brightpage offers an useful app for a university course."].join("\n") };
+  const { content, fixes } = mapPages([page]);
+  assert.deepEqual(content.intro.text, ["We give each child a unique path."]);
+  assert.deepEqual(content.partners.items[0].text, ["Brightpage offers a useful app for a university course."], "a university stays as it is");
+  assert.equal(fixes.length, 2);
+  assert.match(fixes[0].why, /you sound/);
+});
+
+await test("a home page summary must be words from the person's own bio", () => {
+  const { brief } = importToCompanyBrief(snap, owner, { vertical: "education services" });
+  const people = (summary: string) => ({ ...brief, content: { ...brief.content, team: { ...brief.content.team, people: brief.content.team.people.map((p, i) => (i === 0 ? { ...p, summary } : p)) } } });
+  assert.ok(validateCompanyBrief(people("Mira taught reading for twelve years before starting Larkfield.")).ok);
+  assert.equal(validateCompanyBrief(people("Mira is the best reading teacher in the country.")).ok, false, "a summary that is not in the bio is refused");
+});
+
 await test("the reader reads What we do, team, partners and careers pages", () => {
   const { chosen } = planSubpages([{ href: "https://larkfield.example/what-we-do", text: "What we do" }, { href: "https://larkfield.example/careers", text: "Careers" }, { href: "https://larkfield.example/blog", text: "Blog" }], "https://larkfield.example/");
   assert.deepEqual(chosen, ["https://larkfield.example/what-we-do", "https://larkfield.example/careers"]);

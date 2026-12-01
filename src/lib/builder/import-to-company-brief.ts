@@ -22,6 +22,8 @@ const FURNITURE = /^(show more|show less|read more|accept|contact us|apply now|s
 const COPYRIGHT = /^copyright\s*©|^©\s*\d{4}/i;
 /** Missing apostrophes that are never a word on their own. Anything less sure goes in `noticed`. */
 const APOSTROPHES: [RegExp, string][] = [[/\btodays\b/g, "today's"], [/\bdont\b/g, "don't"], [/\bdoesnt\b/g, "doesn't"], [/\bisnt\b/g, "isn't"], [/\bdidnt\b/g, "didn't"], [/\barent\b/g, "aren't"]];
+/** Wrong article before a word that sounds like "you": never right, so fixed like a missing apostrophe. */
+const ARTICLES: [RegExp, string][] = [[/\b([Aa])n (unique|university|universal|uniform|union|unit|user|useful|usual|eulogy)\b/g, "$1 $2"]];
 
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
 const titleLike = (s: string) => words(s) <= 12 && !/[.!?:]$/.test(s.trim());
@@ -91,7 +93,11 @@ export function mapPages(pages: Page[], extra: { name?: string; email?: string; 
   const fix = (where: string, s: string) => {
     let out = s;
     for (const [re, to] of APOSTROPHES) out = out.replace(re, to);
-    if (out !== s) fixes.push({ where, from: s, to: out, why: "A missing apostrophe." });
+    const apostrophe = out !== s;
+    const before = out;
+    for (const [re, to] of ARTICLES) out = out.replace(re, to);
+    const article = out !== before;
+    if (out !== s) fixes.push({ where, from: s, to: out, why: [apostrophe ? "A missing apostrophe." : "", article ? "A instead of an before a word that starts with a you sound." : ""].filter(Boolean).join(" ") });
     return out;
   };
   const partnerParas: { p: string; under: string | null }[] = [];

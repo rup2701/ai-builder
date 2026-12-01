@@ -36,7 +36,11 @@ const Section = z.object({ heading: z.string().trim().min(1).max(160), text: par
 const PhotoPath = z.string().regex(/^\/[\w./-]+\.(jpe?g|png|webp|svg)$/i).max(200);
 /** Where an image came from: a web address, or a file the owner gave us ("owner file: <name>"). */
 const ImageSource = z.union([https, z.string().regex(/^owner file: [\w .()-]+\.(jpe?g|png|webp|svg)$/i).max(200)]);
-const Person = z.object({ name: z.string().trim().min(1).max(120), role: z.string().max(120).nullable(), bio: paras, photo: PhotoPath.nullable().optional() });
+const Person = z.object({
+  name: z.string().trim().min(1).max(120), role: z.string().max(120).nullable(), bio: paras, photo: PhotoPath.nullable().optional(),
+  /** A short line for the home page, chosen by the owner from the bio, word for word (a sentence of it, not a new one). */
+  summary: z.string().trim().min(1).max(400).nullable().optional(),
+}).refine((p) => !p.summary || p.bio.some((b) => b.includes(p.summary!)), { message: "a summary must be words from the person's own bio" });
 
 export const CompanyContent = z.object({
   name: z.string().trim().min(1).max(120),
