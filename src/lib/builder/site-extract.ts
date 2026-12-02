@@ -64,6 +64,37 @@ const abs = (href: string | undefined, base: string): string | null => {
   }
 };
 
+/**
+ * An element's text, with a space where the page shows a break that the markup does not spell out: a <br>, or two sibling
+ * elements that each hold a whole piece of text (a hero line in two spans, a stat card's "20+" and "Products Shipped").
+ * cheerio's .text() glues those together ("Sketchto Launch"). No space is added inside a word (text right next to an element,
+ * as in "Ap<b>pnomics</b>"), next to a single character ("$" and "20"), or before punctuation.
+ */
+export function textOf($: cheerio.CheerioAPI, el: Parameters<cheerio.CheerioAPI>[0]): string {
+  const walk = (node: any): string => {
+    if (node.type === "text") return node.data ?? "";
+    if (node.type !== "tag" && node.type !== "script" && node.type !== "style") return "";
+    if (node.name === "br") return " ";
+    const kids: any[] = node.children ?? [];
+    // Only element children (whitespace-only text between them does not count): each is its own piece of text.
+    const piecesOnly = kids.every((k) => k.type !== "text" || !(k.data ?? "").trim());
+    let out = "";
+    let prevEl = false;
+    for (const k of kids) {
+      const t = walk(k);
+      if (!t) continue;
+      const isEl = k.type === "tag";
+      const a = out.replace(/\s+$/, ""), b = t.replace(/^\s+/, "");
+      const glue = piecesOnly && isEl && prevEl && a && b && a === out && b === t
+        && a.trim().length > 1 && b.trim().length > 1 && !/^[.,;:!?)\]%]/.test(b) && !/[(\[$£€#@/]$/.test(a);
+      out += (glue ? " " : "") + t;
+      prevEl = isEl;
+    }
+    return out;
+  };
+  return walk(($(el) as any)[0] ?? el);
+}
+
 export function extractPage(html: string, pageUrl: string): Page {
   const $ = cheerio.load(html);
   const structured: unknown[] = [];
@@ -139,7 +170,7 @@ export function extractPage(html: string, pageUrl: string): Page {
   $("h1,h2,h3,h4,h5,p,li,td,th,address,span,div,a,dt,dd").each((_, el) => {
     // Only leaf-ish text: skip containers whose children carry the same text.
     if ($(el).children("p,li,div,h1,h2,h3,h4,h5,td,th,address").length) return;
-    const t = $(el).text().replace(/\s+/g, " ").trim();
+    const t = textOf($, el).replace(/\s+/g, " ").trim();
     // A repeated line is dropped (menus and footers repeat), except prices and stock words: many works share the same price.
     if (t.length < 2 || t.length > MAX_LINE_CHARS || (seen.has(t) && !KEEP_REPEATS.test(t))) return;
     // A long line is kept only when it is one paragraph: a wrapper that holds text blocks further down (a section in a span or a link) is the whole page again.

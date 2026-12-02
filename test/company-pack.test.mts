@@ -114,6 +114,24 @@ await test("only the listed mechanical fixes are made, and furniture is listed a
   for (const d of ["the \"Contact Us\" button", "the \"Show More\" toggle", "the Powered by line", "cookie notice", "the \"Accept\" button"]) assert.ok(dropped.includes(d), d);
 });
 
+await test("the reader keeps the space between pieces of text set in separate elements, and nowhere else", () => {
+  const p = extractPage('<html><title>AI-Accelerated MVP Development Studio | CreativeGray</title><body><h1><span>From Napkin Sketch</span><span>to Launch in 12 Weeks</span></h1><div><span>20+</span><span>Products Shipped</span></div><p><span>$</span><span>20.00</span></p><p>Ap<b>pnomics</b> builds sites.</p></body></html>', "https://creativegray.co/").page.text;
+  assert.match(p, /^## From Napkin Sketch to Launch in 12 Weeks$/m);
+  assert.match(p, /^20\+ Products Shipped$/m);
+  assert.match(p, /^\$20\.00$/m, "a price stays together");
+  assert.match(p, /^Appnomics builds sites\.$/m, "a styled part of a word stays in the word");
+});
+
+await test("the name is the candidate that matches the site address; a hero that is a promise is not the name", () => {
+  const home = { url: "https://creativegray.co/", text: "## From Napkin Sketch to Launch in 12 Weeks\nFrom Napkin Sketch\nto Launch in 12 Weeks\nWe build MVPs for founders who need to launch fast." };
+  const { content: c } = mapPages([home], { title: "AI-Accelerated MVP Development Studio | CreativeGray" });
+  assert.equal(c.name, "CreativeGray");
+  assert.equal(c.intro.heading, "From Napkin Sketch to Launch in 12 Weeks", "the hero stays the hero");
+  assert.ok(!c.intro.text.includes("From Napkin Sketch") && !c.intro.text.includes("to Launch in 12 Weeks"), "the heading's pieces are not kept as paragraphs too");
+  // A hero that is the name still wins, as on Whitecube and Larkfield.
+  assert.equal(mapPages(pages).content.name, "Larkfield Learning");
+});
+
 await test("a big site fits the brief: the first 30 sections are kept in order, the rest are listed as dropped", () => {
   // A long page (a blog or a news list) with 45 headed blocks used to make the whole brief fail at content.sections.
   const long = { url: "https://larkfield.example/what-we-do", text: Array.from({ length: 45 }, (_, i) => `## Story ${i + 1}\nThis is what happened in story number ${i + 1}.`).join("\n") };
