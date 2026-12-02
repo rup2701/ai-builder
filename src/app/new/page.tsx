@@ -10,6 +10,7 @@ import { normalizePack, type SitePack } from "@/lib/builder/site-brief";
 import { COMPANY_OPENER } from "@/lib/agents/company-interviewer";
 import { logUsage } from "@/lib/usage";
 import { statusFor, titleFor } from "@/lib/projects";
+import { currentTeamId } from "@/lib/teams";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,10 @@ export default async function New({ searchParams }: { searchParams: Promise<{ id
   const idea = longEnough;
   const user = await getUser();
   if (!user) redirect(`/signin?${new URLSearchParams({ ...(idea ? { idea } : {}), ...(kind === "site" ? { kind } : {}), ...(pack !== "waitlist" ? { pack } : {}) })}`);
+
+  // The project goes into the team chosen in Settings, else the person's own team.
+  const teamId = await currentTeamId(user.id);
+  if (!teamId) redirect("/settings");
 
   // A refresh or a double click on "Let's go" reopens the project just made from this idea, not a second one.
   if (idea) {
@@ -62,7 +67,7 @@ export default async function New({ searchParams }: { searchParams: Promise<{ id
   }
   const [row] = await db
     .insert(schema.projects)
-    .values({ ownerId: user.id, kind, idea, title: titleFor(state, idea), status: statusFor(state), state })
+    .values({ ownerId: user.id, teamId, kind, idea, title: titleFor(state, idea), status: statusFor(state), state })
     .returning({ id: schema.projects.id });
   if (usage) await logUsage({ projectId: row.id, step: "intake", ...usage });
   redirect(`/projects/${row.id}`);

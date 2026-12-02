@@ -3,7 +3,7 @@ import { ARCHIVED_ERROR } from "@/lib/project-archive";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getUser } from "@/lib/session";
-import { loadOwned } from "@/lib/projects";
+import { loadProject } from "@/lib/projects";
 import type { SiteBuild, WorkspaceState } from "@/lib/workspace/types";
 import { isBuildFailedText } from "@/lib/builder/site-stages";
 import { buildAllowance } from "@/lib/builds";
@@ -15,7 +15,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const user = await getUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const { id } = await ctx.params;
-  const p = await loadOwned(id, user.id);
+  const p = await loadProject(id, user.id);
   if (!p) return NextResponse.json({ error: "Not found." }, { status: 404 });
   // Archived projects are read-only (APP-29). The worker checks again before it runs a job.
   if (p.archivedAt) return NextResponse.json({ error: ARCHIVED_ERROR }, { status: 409 });
@@ -45,12 +45,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     .limit(1);
   if (running.length) return NextResponse.json({ error: "A build is already queued." }, { status: 409 });
 
-  // Optional cap on builds per person (SITE_BUILD_LIMIT; 0 or unset means no cap). Failed builds and publish retries do not count.
-  // A person's access code can carry its own limit, which replaces the global one.
+  // Optional cap on builds per team (SITE_BUILD_LIMIT; 0 or unset means no cap). Failed builds and publish retries do not count.
+  // The team owner's access code can carry its own limit, which replaces the global one.
   if (!publishOnly) {
-    const { limit, used } = await buildAllowance(user.id, user.email ?? null);
+    const { limit, used } = await buildAllowance(p.teamId);
     if (limit > 0 && used >= limit) {
-      return NextResponse.json({ error: `You have used your ${limit} site builds for now.` }, { status: 429 });
+      return NextResponse.json({ error: `Your team has used its ${limit} site builds for now.` }, { status: 429 });
     }
   }
 

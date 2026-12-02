@@ -1,11 +1,13 @@
 import { notFound, redirect } from "next/navigation";
 import { getUser } from "@/lib/session";
-import { loadOwned } from "@/lib/projects";
+import { loadProject } from "@/lib/projects";
 import { addressOf, shortDate } from "@/lib/project-archive";
 import BuilderWorkspace from "@/components/builder/BuilderWorkspace";
 import type { WorkspaceState } from "@/lib/workspace/types";
 import { restoreAction } from "../actions";
 import { isAdmin } from "@/lib/admin";
+import { roleIn } from "@/lib/teams";
+import { canManage } from "@/lib/team-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +15,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const user = await getUser();
   if (!user) redirect("/signin");
-  const project = await loadOwned(id, user.id);
+  const project = await loadProject(id, user.id);
   if (!project) notFound();
   const address = addressOf(project.state);
+  const owner = project.archivedAt ? canManage(await roleIn(project.teamId, user.id)) : false;
   return (
     <>
       <BuilderWorkspace projectId={project.id} initial={project.state as WorkspaceState} homeHref="/projects" title={project.title} kind={project.kind === "site" ? "site" : "store"} admin={isAdmin(user)} />
@@ -26,7 +29,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
             <p className="text-sm text-foreground/88">
               <strong className="font-medium text-foreground">This project is archived</strong> (since {shortDate(project.archivedAt)}). It is read-only.
               {address ? ` Its site at ${address} keeps running.` : ""}
+              {owner ? "" : " Only the team's owner can restore it."}
             </p>
+            {owner && (
             <form action={restoreAction}>
               <input type="hidden" name="id" value={project.id} />
               <input type="hidden" name="from" value="project" />
@@ -34,6 +39,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                 Restore
               </button>
             </form>
+            )}
           </div>
         </div>
       )}
