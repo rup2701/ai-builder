@@ -20,7 +20,7 @@ const MIN_SITE = 15;
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground";
 
 /** The prompt and starter cards on Home. Submitting opens /new, which makes the project and starts the conversation. */
-export default function NewProject({ localOn = false }: { localOn?: boolean }) {
+export default function NewProject({ localOn = false, companyOn = false }: { localOn?: boolean; companyOn?: boolean }) {
   const router = useRouter();
   const [kind, setKind] = useState<Kind>("site");
   const [text, setText] = useState("");
@@ -30,14 +30,16 @@ export default function NewProject({ localOn = false }: { localOn?: boolean }) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
   const current = KINDS.find((k) => k.id === kind)!;
-  // The restaurant card stops saying "Coming soon" only where the restaurant pack is switched on (ENABLE_LOCAL_PACK, read on the server).
+  // The restaurant and company cards stop saying "Coming soon" only where their pack is switched on
+  // (ENABLE_LOCAL_PACK, ENABLE_COMPANY_PACK, read on the server).
   // Each pill lists cards by id (home-pills.ts), so the same card can sit under more than one pill.
+  const packOn = { local: localOn, company: companyOn } as Partial<Record<string, boolean>>;
   const groups = PILL_GROUPS[kind].map((g) => ({
     heading: g.heading,
     items: g.items.flatMap(({ id, line }) => {
       const t = TEMPLATES_BY_ID[id];
       if (!t) return [];
-      return [{ ...t, line, ...(TEMPLATE_PACK[id] === "local" && localOn ? { soon: false } : {}) }];
+      return [{ ...t, line, ...(packOn[TEMPLATE_PACK[id]] ? { soon: false } : {}) }];
     }),
   }));
   const isSite = kind !== "store";

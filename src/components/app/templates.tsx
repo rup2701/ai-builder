@@ -107,6 +107,21 @@ export const SITE_TEMPLATES: Template[] = [
     ),
   },
   {
+    // The company pack: reads the company's current site and keeps its words. The blank is the site's link.
+    id: "website-company",
+    caption: "Company site",
+    text: "A new website for my company, made from our current site at ___",
+    soon: true,
+    art: (
+      <div className="flex h-full flex-col justify-center gap-3 bg-violet-50 p-5 text-violet-950 sm:p-8">
+        <span className="font-mono text-[10px]">YOUR COMPANY</span>
+        <span className="text-lg leading-tight sm:text-2xl">Your own words,<br />well presented.</span>
+        <span className="h-2 w-3/4 bg-violet-900/15" />
+        <span className="h-6 w-1/2 rounded bg-violet-800" />
+      </div>
+    ),
+  },
+  {
     id: "website-restaurant",
     caption: "Restaurant site",
     text: "A website for my restaurant, with the menu, our story, a gallery and ways to book or order.",

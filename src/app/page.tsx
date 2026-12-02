@@ -47,7 +47,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ i
           </Link>
         </div>
       )}
-      <NewProject localOn={process.env.ENABLE_LOCAL_PACK === "1"} />
+      <NewProject localOn={process.env.ENABLE_LOCAL_PACK === "1"} companyOn={process.env.ENABLE_COMPANY_PACK === "1"} />
     </AppShell>
   );
 }
