@@ -3,7 +3,7 @@ import { ARCHIVED_ERROR } from "@/lib/project-archive";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { getUser } from "@/lib/session";
-import { loadOwned } from "@/lib/projects";
+import { loadProject } from "@/lib/projects";
 
 const Body = z.object({ email: z.string().email().max(200), role: z.string().min(1).max(40) });
 
@@ -12,7 +12,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const user = await getUser();
   if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const { id } = await ctx.params;
-  const p = await loadOwned(id, user.id);
+  const p = await loadProject(id, user.id);
   if (!p) return NextResponse.json({ error: "Not found." }, { status: 404 });
   // Archived projects are read-only (APP-29). The worker checks again before it runs a job.
   if (p.archivedAt) return NextResponse.json({ error: ARCHIVED_ERROR }, { status: 409 });

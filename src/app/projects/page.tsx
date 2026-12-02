@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { desc, inArray } from "drizzle-orm";
 import { db, pool, schema } from "@/db";
 import { getUser } from "@/lib/session";
+import { teamsFor } from "@/lib/teams";
+import { canManage } from "@/lib/team-rules";
 import AppShell from "@/components/app/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -46,7 +48,10 @@ export default async function Projects({ searchParams }: { searchParams: Promise
   if (!user) redirect("/signin");
   const sp = await searchParams;
   const showArchived = one(sp.show) === "archived";
-  const all = await db.select().from(schema.projects).where(eq(schema.projects.ownerId, user.id)).orderBy(desc(schema.projects.updatedAt));
+  // Every project of every team this person is in. Only a team's owner archives or restores its projects.
+  const teams = await teamsFor(user.id);
+  const teamById = new Map(teams.map((t) => [t.teamId, t]));
+  const all = teams.length ? await db.select().from(schema.projects).where(inArray(schema.projects.teamId, teams.map((t) => t.teamId))).orderBy(desc(schema.projects.updatedAt)) : [];
   const archivedCount = all.filter((p) => p.archivedAt).length;
   const rows = all.filter((p) => Boolean(p.archivedAt) === showArchived);
   const notice = await noticeText(one(sp.notice), one(sp.project), all);
@@ -100,6 +105,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
             {rows.map((p) => {
               const s = stateLabel(p);
               const address = addressOf(p.state);
+              const team = teamById.get(p.teamId);
               return (
                 <li key={p.id}>
                   <Card className="transition-colors hover:border-foreground/30">
@@ -110,6 +116,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
                         <p className="mt-0.5 truncate text-xs text-foreground/65">
                           {p.kind === "site" ? "Website" : "Store"}
                           {address ? ` · ${address}` : ""} · Created {shortDate(p.createdAt)}
+                          {teams.length > 1 && team ? ` · ${team.name}` : ""}
                         </p>
                       </Link>
                       <div className="flex shrink-0 items-center gap-2">
@@ -121,12 +128,14 @@ export default async function Projects({ searchParams }: { searchParams: Promise
                             {s.text}
                           </Badge>
                         )}
-                        <form action={p.archivedAt ? restoreAction : archiveAction}>
-                          <input type="hidden" name="id" value={p.id} />
-                          <button type="submit" className={button} aria-label={`${p.archivedAt ? "Restore" : "Archive"} ${p.title}${address ? `, ${address}` : ""}`}>
-                            {p.archivedAt ? "Restore" : "Archive"}
-                          </button>
-                        </form>
+                        {canManage(team?.role) && (
+                          <form action={p.archivedAt ? restoreAction : archiveAction}>
+                            <input type="hidden" name="id" value={p.id} />
+                            <button type="submit" className={button} aria-label={`${p.archivedAt ? "Restore" : "Archive"} ${p.title}${address ? `, ${address}` : ""}`}>
+                              {p.archivedAt ? "Restore" : "Archive"}
+                            </button>
+                          </form>
+                        )}
                       </div>
                     </CardContent>
                   </Card>

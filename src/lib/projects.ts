@@ -5,15 +5,16 @@ import type { WorkspaceState } from "@/lib/workspace/types";
 
 export type Project = typeof schema.projects.$inferSelect;
 
-/** A project, only if this user owns it. */
-export async function loadOwned(projectId: string, userId: string): Promise<Project | null> {
+/** A project, only if this user is in the team that owns it. Every project route checks access here. */
+export async function loadProject(projectId: string, userId: string): Promise<Project | null> {
   if (!/^[0-9a-f-]{36}$/i.test(projectId)) return null;
   const [row] = await db
-    .select()
+    .select({ project: schema.projects })
     .from(schema.projects)
-    .where(and(eq(schema.projects.id, projectId), eq(schema.projects.ownerId, userId)))
+    .innerJoin(schema.teamMembers, and(eq(schema.teamMembers.teamId, schema.projects.teamId), eq(schema.teamMembers.userId, userId)))
+    .where(eq(schema.projects.id, projectId))
     .limit(1);
-  return row ?? null;
+  return row?.project ?? null;
 }
 
 export function titleFor(state: WorkspaceState, idea: string): string {
