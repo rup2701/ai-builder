@@ -6,7 +6,8 @@ import { getUser } from "@/lib/session";
 import { initialState, pushMsg } from "@/lib/workspace/state";
 import { getSiteInterviewer } from "@/lib/agents/interviewer";
 import { hasLinkOrDomain, LOCAL_FIRST_REPLY, LOCAL_OPENER, SHOWCASE_OPENER, SITE_OPENER } from "@/lib/agents/site-interviewer";
-import { normalizePack } from "@/lib/builder/site-brief";
+import { normalizePack, type SitePack } from "@/lib/builder/site-brief";
+import { COMPANY_OPENER } from "@/lib/agents/company-interviewer";
 import { logUsage } from "@/lib/usage";
 import { statusFor, titleFor } from "@/lib/projects";
 import { currentTeamId } from "@/lib/teams";
@@ -24,8 +25,10 @@ export default async function New({ searchParams }: { searchParams: Promise<{ id
   const switchOn = process.env.ENABLE_SHOWCASE_PACK === "1" || process.env.ENABLE_SAAS_PACK === "1";
   // The local business (restaurant) pack has its own switch. Without ENABLE_LOCAL_PACK=1, ?pack=local is ignored too.
   const localOn = process.env.ENABLE_LOCAL_PACK === "1";
+  // The company pack (a small company's site rebuilt from its own website) has its own switch too.
+  const companyOn = process.env.ENABLE_COMPANY_PACK === "1";
   const asked = normalizePack(rawPack);
-  const pack: "waitlist" | "showcase" | "local" = kind !== "site" ? "waitlist" : asked === "showcase" && switchOn ? "showcase" : asked === "local" && localOn ? "local" : "waitlist";
+  const pack: SitePack = kind !== "site" ? "waitlist" : asked === "showcase" && switchOn ? "showcase" : asked === "local" && localOn ? "local" : asked === "company" && companyOn ? "company" : "waitlist";
   const trimmed = (raw ?? "").trim().slice(0, 1000);
   // A website idea shorter than this is not enough to start from: Scout opens with its usual first question instead.
   const longEnough = kind === "site" && trimmed.length < MIN_SITE_IDEA ? "" : trimmed;
@@ -70,11 +73,11 @@ export default async function New({ searchParams }: { searchParams: Promise<{ id
   redirect(`/projects/${row.id}`);
 }
 
-function siteStart(pack: "waitlist" | "showcase" | "local", hasIdea = false) {
+function siteStart(pack: SitePack, hasIdea = false) {
   const s = initialState();
   const base = { ...s, msgs: [], nextId: 1, phase: "intake" as const, sitePack: pack };
   // A start from a sentence opens with that sentence and Scout's answer to it, with no separate welcome message: the welcome message asks
   // the question the sentence already answers. The welcome message is only for a start with no sentence.
   if (hasIdea) return base;
-  return { ...pushMsg(base, { kind: "bot", text: pack === "showcase" ? SHOWCASE_OPENER : pack === "local" ? LOCAL_OPENER : SITE_OPENER }) };
+  return { ...pushMsg(base, { kind: "bot", text: pack === "showcase" ? SHOWCASE_OPENER : pack === "local" ? LOCAL_OPENER : pack === "company" ? COMPANY_OPENER : SITE_OPENER }) };
 }

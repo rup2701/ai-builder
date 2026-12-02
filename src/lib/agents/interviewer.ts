@@ -3,8 +3,9 @@ import { makeModelInterviewer } from "./model-interviewer";
 import { anthropicChat, anthropicComplete } from "./anthropic";
 import { makeSiteInterviewer } from "./site-interviewer";
 import { makeLocalInterviewer } from "./local-interviewer";
-import { readRestaurantSite } from "@/lib/builder/read-website";
-import { isLocal } from "@/lib/builder/site-brief";
+import { readCompanySite, readRestaurantSite } from "@/lib/builder/read-website";
+import { isCompany, isLocal } from "@/lib/builder/site-brief";
+import { makeCompanyInterviewer } from "./company-interviewer";
 import { intakeTurn, type TurnResult } from "@/lib/workspace/state";
 
 /**
@@ -42,6 +43,7 @@ export function getSiteInterviewer(): Interviewer | null {
   const chat = anthropicChat({ apiKey: key, model });
   const site = makeSiteInterviewer(chat, model);
   const local = makeLocalInterviewer(chat, model, readRestaurantSite);
-  // The restaurant pack has its own interview; every other website pack uses the guide-driven one.
-  return { model, turn: (state, text, ctx) => (isLocal(state.sitePack) ? local : site).turn(state, text, ctx) };
+  const company = makeCompanyInterviewer(readCompanySite);
+  // The restaurant pack has its own interview, and a company site has none (read, confirm, build); every other website pack uses the guide-driven one.
+  return { model, turn: (state, text, ctx) => (isCompany(state.sitePack) ? company : isLocal(state.sitePack) ? local : site).turn(state, text, ctx) };
 }

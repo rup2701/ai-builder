@@ -95,9 +95,11 @@ export type WorkspaceState = {
     draftBriefAt?: string;
   };
   /** Which website pack the interview and build use. Missing means the waitlist pack. */
-  sitePack?: "waitlist" | "showcase" | "saas" | "local"; // "saas" is the old name of "showcase"
+  sitePack?: "waitlist" | "showcase" | "saas" | "local" | "company"; // "saas" is the old name of "showcase"
   /** Restaurant projects: what the owner's website gave, kept until the owner confirms it is theirs and the brief is made from it. */
   local?: { url: string; read?: Record<string, unknown>; reads: number; notFound?: string[] };
+  /** Company projects: the pages read from the company's website (text only) and the reader's facts, kept until the owner confirms the site is theirs. */
+  company?: { url: string; snap?: Record<string, unknown>; facts?: Record<string, unknown>; reads: number };
 };
 
 /** Progress of a website build, written by the worker and read by the side pane. */

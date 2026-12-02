@@ -47,7 +47,7 @@ const SOCIAL: [string, RegExp][] = [
   ["tiktok", /(^|\.)tiktok\.com$/],
   ["yelp", /(^|\.)yelp\.com$/],
 ];
-const SUBPAGE = /menu|about|story|contact|hours|location|visit|find-us|services|order|reserv|book|catering|events?|experience|gallery|special|shop|store|paintings?|originals?|prints?|collections?|portfolio|work|commission|artworks?|exhibitions?|press|projects?|pricing|packages?|areas?|testimonials?|faqs?|shipping|returns|delivery/i;
+const SUBPAGE = /menu|about|story|contact|hours|location|visit|find-us|services|order|reserv|book|catering|events?|experience|gallery|special|shop|store|paintings?|originals?|prints?|collections?|portfolio|work|commission|artworks?|exhibitions?|press|projects?|pricing|packages?|areas?|testimonials?|faqs?|shipping|returns|delivery|what-we-do|what we do|team|partners?|careers?/i;
 /** Words on a button or link that say what a visitor can do here. Their addresses become the new site's buttons. */
 const ACTION = /order|reserv|book|menu|catering|call us|get directions|appointment|buy|purchase|commission|enquir|inquir|subscribe/i;
 const BUSINESS_TYPES = /(LocalBusiness|Restaurant|CafeOrCoffeeShop|Bakery|BarOrPub|FoodEstablishment|Store|HealthAndBeautyBusiness|Organization|ProfessionalService)/;
@@ -121,7 +121,10 @@ export function extractPage(html: string, pageUrl: string): Page {
   $("img").each((_, el) => {
     const w = Number($(el).attr("width") ?? 0);
     if (w && w < 120) return;
-    addImage(abs($(el).attr("src") ?? $(el).attr("data-src"), pageUrl), $(el).attr("alt") ?? "");
+    // Lazy-loading builders (GoDaddy, others) put a blank 1x1 picture in src and the real one in data-srclazy or data-src.
+    const src = $(el).attr("src");
+    const lazy = $(el).attr("data-srclazy") ?? $(el).attr("data-src");
+    addImage(abs(lazy && (!src || /^data:/i.test(src)) ? lazy : (src ?? lazy), pageUrl), $(el).attr("alt") ?? "");
   });
 
   // Stock buttons (Add to Cart, Out of Stock, Sold) say whether a work can be bought, so their words are kept as plain text before buttons are removed.
