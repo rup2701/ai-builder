@@ -115,7 +115,7 @@ export const SITE_TEMPLATES: Template[] = [
     art: (
       <div className="flex h-full flex-col justify-center gap-3 bg-violet-50 p-5 text-violet-950 sm:p-8">
         <span className="font-mono text-[10px]">YOUR COMPANY</span>
-        <span className="text-lg leading-tight sm:text-2xl">Your own words,<br />well presented.</span>
+        <span className="text-lg leading-tight sm:text-2xl">Your words,<br />a new look.</span>
         <span className="h-2 w-3/4 bg-violet-900/15" />
         <span className="h-6 w-1/2 rounded bg-violet-800" />
       </div>
