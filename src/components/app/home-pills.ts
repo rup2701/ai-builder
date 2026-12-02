@@ -17,7 +17,7 @@ export type PillGroup = {
 
 const WAITLIST_LINE = "A launch page with a dashboard to read your sign-ups.";
 const SHOWCASE_LINE = "A launch page with your pricing and a button to your own payment link.";
-const COMPANY_LINE = "Paste your current site's link. We keep your words and give them a new look.";
+const COMPANY_LINE = "Add your company's name. Have a site already? We can use it for content.";
 
 export const PILL_GROUPS: Record<Pill, PillGroup[]> = {
   site: [

@@ -18,7 +18,7 @@ assert.deepEqual(handoff("site", "website-restaurant"), { kind: "site", pack: "l
 assert.deepEqual(handoff("site", "website-company"), { kind: "site", pack: "company" });
 assert.ok(PILL_GROUPS.site[0].items.some((i) => i.id === "website-company"), "Website lists the company card");
 assert.ok(TEMPLATES_BY_ID["website-company"].soon, "company card is Coming soon by default");
-assert.ok(TEMPLATES_BY_ID["website-company"].text.includes("___"), "the blank asks for the current site's link");
+assert.ok(TEMPLATES_BY_ID["website-company"].text.includes("___"), "the blank asks for the company name");
 
 // Every listed card exists, and the shared cards are the same object under every pill (listed, not copied).
 for (const [pill, groups] of Object.entries(PILL_GROUPS))

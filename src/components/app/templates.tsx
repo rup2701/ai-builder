@@ -107,10 +107,10 @@ export const SITE_TEMPLATES: Template[] = [
     ),
   },
   {
-    // The company pack: reads the company's current site and keeps its words. The blank is the site's link.
+    // The company pack. The blank is the company's name; Scout then asks for an existing site to use for content.
     id: "website-company",
     caption: "Company site",
-    text: "A new website for my company, made from our current site at ___",
+    text: "A new website for my company, ___",
     soon: true,
     art: (
       <div className="flex h-full flex-col justify-center gap-3 bg-violet-50 p-5 text-violet-950 sm:p-8">

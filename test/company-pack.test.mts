@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { importToCompanyBrief, mapPages, tokens } from "../src/lib/builder/import-to-company-brief";
 import { validateCompanyBrief } from "../src/lib/builder/company-brief";
-import { makeCompanyInterviewer, linkIn, colorIn, COMPANY_ASK_LINK } from "../src/lib/agents/company-interviewer";
+import { makeCompanyInterviewer, linkIn, colorIn, COMPANY_ASK_LINK, COMPANY_NO_SITE } from "../src/lib/agents/company-interviewer";
 import type { CompanyRead } from "../src/lib/builder/read-website";
 import { briefCard, companyCard, isCompany, normalizePack } from "../src/lib/builder/site-brief";
 import { extractPage, planSubpages } from "../src/lib/builder/site-extract";
@@ -219,6 +219,12 @@ await test("company flow: yes saves the brief, with a brand color typed in the a
 await test("company flow: no, an unclear answer and a missing link save nothing", async () => {
   const ai = makeCompanyInterviewer(read);
   assert.equal(last((await ai.turn(start(), "hello")).state), COMPANY_ASK_LINK);
+  // The Home card sends the company's name first; Scout then asks for an existing site to use for content.
+  const named = await ai.turn(start(), "A new website for my company, Larkfield Learning");
+  assert.equal(last(named.state), COMPANY_ASK_LINK);
+  assert.match(COMPANY_ASK_LINK, /existing site that can be used for content/);
+  // No site yet: a plain answer, not the same question again.
+  assert.equal(last((await ai.turn(named.state, "No, we don't have one")).state), COMPANY_NO_SITE);
   const a = await ai.turn(start(), "larkfield.example");
   const no = await ai.turn(a.state, "No, it is not mine");
   assert.ok(!no.state.site?.brief);
