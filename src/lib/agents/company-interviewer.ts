@@ -72,7 +72,12 @@ export function foundText(b: CompanyBriefT, pages: number): string {
 /** The questions in order. visualConfirm comes only after Scout proposed a look; review always ends it. */
 export const STEPS: CompanyStep[] = ["about", "serves", "goal", "tone", "visual", "changes", "review"];
 const SKIP = /^(skip|no|none|nothing|nope|pass|not really|no thanks|n\/a|-)[\s.!]*$/i;
-const YESISH = /^(yes|yeah|yep|yup|correct|right|that'?s right|exactly|sure|ok|okay|sounds good|looks good|perfect|great|love it|go ahead|save( it)?)\b/i;
+const YESISH = /^(yes|yeah|yep|yup|correct|right|that'?s (right|it|correct)|exactly|spot on|sure|ok|okay|sounds good|looks good|perfect|great|love it|go ahead|save( it)?)\b/i;
+/**
+ * A yes to a suggestion, said in a sentence ("yes you got it right", "that's right, spot on"), and not a yes that goes on
+ * to change it ("yes, but we also do audits"). Short or long, it takes the suggestion; a "but" or "actually" makes it an answer.
+ */
+const takesSuggestion = (text: string) => YESISH.test(text.trim()) && !/\b(but|except|actually|however|though|although|also|instead|rather)\b/i.test(text) && wordCount(text) <= 12;
 /** No preference about the look: Scout proposes one. */
 const NO_PREFERENCE = /^(not really|no( preference)?|none|nothing|skip|you (choose|decide|pick)|up to you|surprise me|suggest( one| something)?|i don'?t know|no idea|not sure)[\s.!]*$/i;
 /** Not an answer: a pause, a shrug or a question back. Asked again in one plain line, and nothing moves on. */
@@ -154,7 +159,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
   if (FILLER.test(text)) return { ok: false, again: step === "serves" ? "List a few kinds of customers, separated by commas, or say skip." : step === "goal" ? "Reply email, call or visit." : step === "about" ? `Please say in a sentence what ${f.name} does. It only steers the design.` : step === "review" ? "Say yes to save the brief, or name the part to change." : "Tell me in a few words, or say skip." };
   switch (step) {
     case "about": {
-      if (YESISH.test(text) && f.kind && wordCount(text) <= 4) return { ok: true, set: { vertical: f.kind } };
+      if (f.kind && takesSuggestion(text)) return { ok: true, set: { vertical: f.kind } };
       const v = unquote(text);
       if (v.length < 3 || SKIP.test(v)) return { ok: false, again: `Please say in a sentence what ${f.name} does. It only steers the design.` };
       if (v.length > 160) return { ok: false, again: "That's a lot to fit: please put it in one shorter sentence, up to about 25 words." };
@@ -188,7 +193,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
       return { ok: true, set: readVisual(text, a) };
     }
     case "visualConfirm": {
-      if (YESISH.test(text)) return { ok: true, set: {} };
+      if (takesSuggestion(text)) return { ok: true, set: {} };
       // Anything else is the owner's own take on the look: read it like an answer to the visual question.
       return { ok: true, set: readVisual(text, a) };
     }
@@ -197,7 +202,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
       return { ok: true, set: { changes: text.slice(0, 400) } };
     }
     case "review":
-      return YESISH.test(text) ? { ok: true, set: {} } : { ok: false, again: "Say yes to save the brief, or name the part to change: what you do, customers, first step, tone, visual design or done differently." };
+      return takesSuggestion(text) ? { ok: true, set: {} } : { ok: false, again: "Say yes to save the brief, or name the part to change: what you do, customers, first step, tone, visual design or done differently." };
   }
 }
 
@@ -263,7 +268,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       const prior = read0.answers ?? {};
       // At the review, naming a part asks that question again; once answered, the review comes back.
       if (step === "review") {
-        const part = YESISH.test(text) ? null : partNamed(text);
+        const part = takesSuggestion(text) ? null : partNamed(text);
         if (part) {
           s = { ...s, company: { ...read0, step: part, answers: { ...prior, revisit: true } } };
           bot(question(part, facts, prior));

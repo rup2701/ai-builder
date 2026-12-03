@@ -427,4 +427,21 @@ await test("the direction comes from the owner's visual words, then tone, then w
   assert.deepEqual(linksIn("we like stripe.com, https://linear.app and mail me at a@b.com"), ["https://stripe.com", "https://linear.app"]);
 });
 
+await test("a yes said in a sentence takes the suggestion; a yes that goes on to change it is an answer", async () => {
+  const { parseAnswer } = await import("../src/lib/agents/company-interviewer");
+  const f = { name: "CreativeGray", kind: "AI-accelerated MVP studio", email: "hi@x.example" };
+  for (const t of ["yes you got it right", "Yes, that's right", "that's it, spot on", "yep", "correct"]) {
+    const r = parseAnswer("about", t, f);
+    assert.ok(r.ok && r.set.vertical === "AI-accelerated MVP studio", t);
+  }
+  const but = parseAnswer("about", "yes, but we also rescue stalled MVPs", f);
+  assert.ok(but.ok && but.set.vertical === "yes, but we also rescue stalled MVPs", "a yes with a but is their own sentence");
+  // After a proposal, and at the summary, a yes with a but changes the look or names the part, never just saves.
+  const tweak = parseAnswer("visualConfirm", "yes, but more classic serif", f, { direction: "Precise" });
+  assert.ok(tweak.ok && tweak.set.direction === "Editorial", "the but is read as their own take");
+  assert.equal(parseAnswer("review", "yes but change the tone", f).ok, false, "not saved");
+  const own = parseAnswer("about", "We build the first version of software for founders", f);
+  assert.ok(own.ok && own.set.vertical === "We build the first version of software for founders");
+});
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
