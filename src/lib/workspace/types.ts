@@ -102,8 +102,27 @@ export type WorkspaceState = {
   sitePack?: "waitlist" | "showcase" | "saas" | "local" | "company"; // "saas" is the old name of "showcase"
   /** Restaurant projects: what the owner's website gave, kept until the owner confirms it is theirs and the brief is made from it. */
   local?: { url: string; read?: Record<string, unknown>; reads: number; notFound?: string[] };
-  /** Company projects: the pages read from the company's website (text only) and the reader's facts, kept until the owner confirms the site is theirs. */
-  company?: { url: string; snap?: Record<string, unknown>; facts?: Record<string, unknown>; reads: number };
+  /** Company projects: the pages read from the company's website (text only), the reader's facts, and the short interview after the read. */
+  company?: {
+    url: string; snap?: Record<string, unknown>; facts?: Record<string, unknown>; reads: number;
+    /** The owner's message that gave the link: their word that the site is theirs to use, kept as the record. */
+    linkMessage?: string;
+    /** The question asked now (company-interviewer.ts) and the answers so far, as code parsed them. */
+    step?: CompanyStep;
+    answers?: CompanyAnswers;
+  };
+};
+
+/** The company interview after the read, in order. */
+export type CompanyStep = "about" | "serves" | "goal" | "feel" | "changes";
+export type CompanyAnswers = {
+  vertical?: string;
+  serves?: string[];
+  visitor_goal?: "email" | "call" | "visit";
+  tone?: string;
+  brand_color?: string;
+  /** What the owner wants done differently from their current site, in their words. */
+  changes?: string;
 };
 
 /** Progress of a website build, written by the worker and read by the side pane. */

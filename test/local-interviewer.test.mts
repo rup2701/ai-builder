@@ -59,6 +59,9 @@ await test("ownerSaidYes needs the exact words, a yes, and no no", () => {
   assert.equal(ownerSaidYes("yes i own it", "Yes, I own it"), false);
   assert.equal(ownerSaidYes("I own it", "Yes, I own it"), true);
   assert.equal(ownerSaidYes("I own it", "no"), false);
+  // The ways owners actually say it (from a real chat: "it is my site - please use #483d8b dark purple").
+  for (const t of ["it is my site - please use #483d8b dark purple", "This is our website", "my company's site, go ahead", "Sure, use it", "of course", "It's my studio"]) assert.equal(ownerSaidYes(t, t), true, t);
+  for (const t of ["it's not my site", "no, it is not our website", "I don't own it", "can I see it first?"]) assert.equal(ownerSaidYes(t, t), false, t);
   assert.equal(ownerSaidYes("No, it is not mine", "No, it is not mine"), false);
   assert.equal(ownerSaidYes("I don't own it", "I don't own it"), false);
   assert.equal(ownerSaidYes("yes", "maybe later"), false);
