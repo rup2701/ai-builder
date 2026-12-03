@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { changeLimit, changesUsed, cleanInstruction, isMaking, isOpen, mergeWorkerUpdates, needsAnswer, siteIsLive, changeMsgs, MAX_REVISIONS } from "../src/lib/builder/site-change";
-import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, repairInstruction } from "../worker/site-change";
+import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, previewAnchor, repairInstruction } from "../worker/site-change";
 import { initialState } from "../src/lib/workspace/state";
 import type { WorkspaceState } from "../src/lib/workspace/types";
 
@@ -113,6 +113,34 @@ test("instructionFor adds the owner's feedback to a revision", () => {
   const t = instructionFor({ instruction: "make step 3 bigger", feedback: "also keep the chips" });
   assert.ok(t.startsWith("make step 3 bigger. You already made this change"));
   assert.ok(t.endsWith("also keep the chips"));
+});
+test("a revision tells the agent what it did, where, and every earlier adjustment", () => {
+  const t = instructionFor({
+    instruction: "Make the chef image full bleed with a slight brand tint",
+    summary: "The chef photo in Our Story now runs edge to edge with a light tint in your brand color.",
+    anchor: "our-story",
+    adjustments: ["the tint is too strong", "use a 30% tint"],
+    feedback: "use a 30% tint",
+  });
+  assert.ok(t.includes("What you told the owner you did: The chef photo in Our Story"));
+  assert.ok(t.includes("The change is in the section #our-story."));
+  assert.ok(t.includes("(1) the tint is too strong"));
+  assert.ok(!t.includes("(2)"), "this round's feedback is not listed as an earlier adjustment");
+  assert.ok(t.includes("VIEW: #our-story"));
+  assert.ok(t.endsWith("asks for this revision: use a 30% tint"));
+});
+test("a revision of a page change keeps the page path in its VIEW line", () => {
+  const t = instructionFor({ instruction: "add an About page", anchor: "/about", adjustments: ["shorter"], feedback: "shorter" });
+  assert.ok(t.includes("the page /about") && t.includes("VIEW: /about"));
+  assert.ok(!t.includes("already asked for these adjustments"));
+});
+test("the preview of a revision stays on the section the change was in", () => {
+  assert.equal(previewAnchor("top", "our-story", true), "our-story", "a missing or top VIEW line never jumps to the hero");
+  assert.equal(previewAnchor("menu", "our-story", true), "menu", "the agent can move it on purpose");
+  assert.equal(previewAnchor("/about", "our-story", true), "/about");
+  assert.equal(previewAnchor("top", "our-story", false), "top", "a first change uses the agent's line");
+  assert.equal(previewAnchor("menu", "top", true), "menu", "a change that was at the top can move");
+  assert.equal(previewAnchor("top", undefined, true), "top");
 });
 test("revisions are capped at five rounds", () => assert.equal(MAX_REVISIONS, 5));
 
