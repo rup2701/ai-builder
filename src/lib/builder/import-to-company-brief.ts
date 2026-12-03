@@ -199,6 +199,12 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
       const p = fix(part ?? "page", raw);
       if (part === "intro") c.intro.text.push(p);
       else if (part === "offerings" && item) c.offerings.items[c.offerings.items.length - 1].text.push(p);
+      // Text under a services heading with no service cards (their names may be tabs or buttons the reader cannot keep): it is
+      // kept, in order, as a section under that heading, rather than set aside. Nothing is guessed.
+      else if (part === "offerings") {
+        if (!section || section.heading !== c.offerings.heading) c.sections.push((section = { heading: c.offerings.heading ?? "Services", text: [], ...(home ? {} : { from: path }) }));
+        section.text.push(p);
+      }
       else if (part === "team") {
         const person = c.team.people[c.team.people.length - 1];
         // A short line with no full stop after the last bio is an empty heading (a team block with no members): dropped, and listed.

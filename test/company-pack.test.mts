@@ -170,6 +170,11 @@ await test("content first: cards stay with their section, labels stay text, stat
   assert.ok(c.intro.text.includes("20+ Products Shipped") && !c.intro.text.includes("20+"), "a stat stays whole");
   assert.equal(c.contact.sections[0]?.heading, "Great projects start with a conversation", "a contact page's heading is contact");
   assert.ok(c.sections.some((s) => s.heading === "FAQs" && s.items?.[0]?.name === "How long does it take?"), "a FAQ on the contact page is a section with its questions");
+  // Services whose names are tabs the reader cannot keep: their text is kept, in order, under the services heading.
+  const tabs = mapPages([{ url: "https://tabs.example/", text: "## Tabs Co\nWe build things.\n## Our Services\nFour ways we help.\nOur flagship program for founders.\n### Includes:\nWeekly demos\n## Built to last\nWe use what lasts." }]).content;
+  const svc = tabs.sections.find((s) => s.heading === "Our Services");
+  assert.deepEqual(svc?.text, ["Four ways we help.", "Our flagship program for founders.", "Includes:", "Weekly demos"], "no service line is set aside");
+  assert.ok(tabs.sections.some((s) => s.heading === "Built to last"));
   // A page that uses one heading level for everything reads as before.
   const flat = mapPages([{ url: "https://flat.example/", text: "## Flat Co\nWe make things.\n## Our Services\n## Repairs\nWe fix things.\n## Painting\nWe paint things." }]).content;
   assert.deepEqual(flat.offerings.items.map((i) => i.name), ["Repairs", "Painting"]);
