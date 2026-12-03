@@ -330,10 +330,13 @@ await test("company flow: yes takes the suggestion, skip keeps the defaults, and
 
 await test("company flow: a missing link, no site, and a private test for admins only", async () => {
   const ai = makeCompanyInterviewer(read);
-  assert.equal(last((await ai.turn(start(), "hello")).state), COMPANY_ASK_LINK);
+  // The first reply welcomes before it asks; a later reminder is the short line.
+  const hello = await ai.turn(start(), "hello");
+  assert.match(last(hello.state), /^Welcome! I'm Scout, and I'll help you make your new website\.\n\nDo you have an existing site we can use for content\?/);
+  assert.equal(last((await ai.turn(hello.state, "hmm")).state), COMPANY_ASK_LINK);
   // The Home card sends the company's name first; Scout then asks for an existing site to use for content.
   const named = await ai.turn(start(), "A new website for my company, Larkfield Learning");
-  assert.equal(last(named.state), COMPANY_ASK_LINK);
+  assert.match(last(named.state), /^Welcome, Larkfield Learning! I'm Scout/, "greeted by name");
   assert.match(COMPANY_ASK_LINK, /existing site that can be used for content/);
   // No site yet: a plain answer, not the same question again.
   assert.equal(last((await ai.turn(named.state, "No, we don't have one")).state), COMPANY_NO_SITE);
@@ -489,6 +492,15 @@ await test("a site that states its brand: the visual question offers to keep it,
   // No preference: Scout proposes keeping their own look.
   const p = await answerAll(ai, v, ["not really"]);
   assert.match(last(p), /Here's what I'd suggest, from your current site: Precise: Satoshi headlines/);
+});
+
+await test("the welcome uses the company's name from the first message, and never a phrase that is not a name", async () => {
+  const { companyNameIn } = await import("../src/lib/agents/company-interviewer");
+  assert.equal(companyNameIn("A new website for my company, CreativeGray"), "CreativeGray");
+  assert.equal(companyNameIn("a new website for our business called Whitecube Learning"), "Whitecube Learning");
+  assert.equal(companyNameIn("hello"), null);
+  assert.equal(companyNameIn("A new website for my company, a small studio"), null, "a description is not a name");
+  assert.equal(companyNameIn("my company, creativegray.co"), null, "a link is not a name");
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
