@@ -206,6 +206,32 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
   }
 }
 
+/**
+ * What code took from an answer, in one or two plain lines, for the "What I understood" block. Only when code interpreted
+ * something (a yes to a suggestion, a list split into items, a color pulled out, a default, a look read from words), never
+ * when it would only repeat the owner's words back.
+ */
+export function understoodFrom(step: CompanyStep, text: string, set: Partial<CompanyAnswers>, a: CompanyAnswers, f: Facts): string | null {
+  const same = (x: string) => x.trim().toLowerCase().replace(/[.!\s]+$/, "") === text.trim().toLowerCase().replace(/[.!\s]+$/, "");
+  switch (step) {
+    case "about":
+      return set.vertical && !same(set.vertical) ? `${f.name}: ${set.vertical}. I'll use that to steer the design.` : null;
+    case "serves":
+      if (!set.serves) return null;
+      return set.serves.length ? `Your customers: ${list(set.serves)}.` : "No customers listed: the design takes its cues from what you do.";
+    case "goal":
+      return set.visitor_goal ? `Visitors will be invited to ${GOAL_WORDS[set.visitor_goal]}.` : null;
+    case "tone":
+      if (!set.tone && !set.brand_color) return "No tone given: I'll go with professional and approachable, and you can change it at the end.";
+      return set.brand_color ? `${set.tone ? `Tone: ${set.tone}. ` : ""}Brand color: ${set.brand_color}, the one accent.` : null;
+    case "visual":
+    case "visualConfirm":
+      return `Look: ${lookLine(a)}.${a.inspiration?.length ? ` Sites you admire, for cues only: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "")))}.` : ""}`;
+    default:
+      return null;
+  }
+}
+
 /** The part of the brief the owner names at the review, as the step that asks it again. */
 export function partNamed(text: string): CompanyStep | null {
   const t = text.toLowerCase();
@@ -236,11 +262,11 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       }
 
       const link = linkIn(text);
-      // The site already read, named again in an answer, is an answer, not a new address. During the questions, only a message
-      // that is mostly a link starts a new read, so "we are like basecamp.com" is an answer, not a request to read Basecamp.
+      // A link reads the company's site only before the questions start. Once they have, every link is an answer: a site the
+      // owner admires ("ideo.com"), or a detail ("we are like basecamp.com"), never a new site to read. A different company
+      // site is a new project. (A short answer with a link used to start a new read and lose the interview.)
       const sameSite = link && prev.company?.snap && host(link) === host(prev.company.url);
-      const mostlyLink = wordCount(text) <= 6;
-      if (link && !sameSite && (!prev.company?.step || mostlyLink)) {
+      if (link && !sameSite && !prev.company?.step) {
         const reads = prev.company?.reads ?? 0;
         if (reads >= MAX_READS) { bot("This project has read as many websites as it can. Start a new project to try another one."); return { state: s, usage: none }; }
         try {
@@ -290,9 +316,10 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
         const { revisit: _revisit, ...kept } = answers;
         const nextAnswers = next === "review" ? kept : answers;
         s = { ...s, company: { ...read0, step: next, answers: nextAnswers } };
-        // The owner's own take on the look gets a one-line read-back, so they see what code understood.
-        const readBack = step === "visual" ? `Got it: ${lookLine(nextAnswers)}.\n\n` : "";
-        bot(readBack + question(next, facts, nextAnswers));
+        // What code took from the answer, drawn as "What I understood" above the next question, so a misreading is caught at once.
+        const said = understoodFrom(step, text, parsed.set, nextAnswers, facts);
+        const q = question(next, facts, nextAnswers);
+        s = pushMsg(s, said ? { kind: "bot", text: `${said}\n\n${q}`, understood: said, question: q } : { kind: "bot", text: q });
         return { state: s, usage: none };
       }
 
