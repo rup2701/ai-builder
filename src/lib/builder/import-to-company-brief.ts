@@ -12,7 +12,8 @@ import { CompanyOnboarding, validateCompanyBrief, type CompanyBriefT, type Compa
  */
 
 export type Consent = { ownerConfirmed: true; confirmedBy: string; quote?: string } | { privateTest: true; by: string };
-type Token = { h: string } | { p: string };
+/** A heading (sub: a heading inside a section on the source page, such as a card or a plan) or a paragraph. */
+type Token = { h: string; sub?: boolean } | { p: string };
 type Page = { url: string; text: string };
 
 // ---- cleaning the reader's lines ----
@@ -32,11 +33,18 @@ const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 /** One page's lines as headings and paragraphs, with truncated copies and run-together lines removed. */
 export function tokens(text: string): Token[] {
   const lines = text.split("\n").map((l) => l.replace(/​/g, "").trim()).filter(Boolean);
-  const all = lines.map((l) => l.replace(/^## /, ""));
-  const head = lines.map((l) => l.startsWith("## "));
+  const all = lines.map((l) => l.replace(/^#{2,3} /, ""));
+  const head = lines.map((l) => /^#{2,3} /.test(l));
+  const sub = lines.map((l) => l.startsWith("### "));
+  // A short card set in two pieces ("20+" and "Products Shipped") comes as the whole line, then its pieces. The whole line is the
+  // reading a visitor sees, so it stays and the pieces go (the reverse of a long card run together, below).
+  const short = (s: string) => words(s) <= 6;
+  const wholeOfNext = all.map((t, i) => !head[i] && i + 2 < all.length && !head[i + 1] && !head[i + 2] && short(all[i + 1]) && short(all[i + 2])
+    && (t === `${all[i + 1]} ${all[i + 2]}` || t === all[i + 1] + all[i + 2]));
+  const pieceOfWhole = all.map((_, i) => (i >= 1 && wholeOfNext[i - 1]) || (i >= 2 && wholeOfNext[i - 2]));
   // First, lines that are only other lines run together (a card's whole text in one string).
   const runTogether = all.map((t, i) => {
-    if (head[i]) return false;
+    if (head[i] || wholeOfNext[i]) return false;
     let rest = t;
     for (const o of [...new Set(all.filter((o, j) => j !== i && o.length >= 3 && o.length < t.length))].sort((a, b) => b.length - a.length)) if (rest.includes(o)) rest = rest.replace(o, "");
     return rest !== t && rest.replace(/[\s|·-]/g, "").length <= 3;
@@ -45,10 +53,10 @@ export function tokens(text: string): Token[] {
   const pieceOfHeading = all.map((t, i) => !head[i] && [1, 2, 3].some((d) => i - d >= 0 && head[i - d] && all[i - d].length > t.length && all[i - d].includes(t)));
   const out: Token[] = [];
   all.forEach((t, i) => {
-    if (runTogether[i] || pieceOfHeading[i]) return;
+    if (runTogether[i] || pieceOfHeading[i] || pieceOfWhole[i]) return;
     // A cut-short copy before a "Show More" toggle: another real line starts with it.
     if (!head[i] && all.some((o, j) => j !== i && !runTogether[j] && o.length > t.length && o.startsWith(t))) return;
-    out.push(head[i] ? { h: t } : { p: t });
+    out.push(head[i] ? (sub[i] ? { h: t, sub: true } : { h: t }) : { p: t });
   });
   return out;
 }
@@ -110,11 +118,21 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
     const home = pageIndex === 0;
     let part: Part | "intro" | "section" | null = home ? "intro" : null;
     let item: string | null = null;
-    let section: { heading: string; text: string[]; from?: string } | null = null;
+    let section: { heading: string; text: string[]; items?: { name: string; text: string[] }[]; from?: string } | null = null;
+    // A card inside the current section (a heading one level down on the source page): its paragraphs go to it.
+    let card: { name: string; text: string[] } | null = null;
     let hoursNext = false;
-    for (const t of tokens(page.text)) {
+    const toks = tokens(page.text);
+    // Heading levels are only a hint: a page that uses one level for everything is read as before, each heading its own block.
+    const levels = toks.some((x) => "h" in x && x.sub) && toks.some((x) => "h" in x && !x.sub);
+    // Every heading on a contact page is about getting in touch, except a FAQ, which is a section of its own.
+    const contactPage = !home && /contact|get-in-touch|reach-us/i.test(path);
+    for (let t of toks) {
+      // A short label ending in a colon ("Includes:", "Who it's for:") introduces the lines under it: it is text, not a heading.
+      if ("h" in t && /:$/.test(t.h.trim()) && words(t.h) <= 5) t = { p: t.h };
       if ("h" in t) {
         const h = t.h;
+        const isSub = levels && t.sub === true;
         hoursNext = false;
         if (LEGAL.test(h) && words(h) <= 8) { c.legal_name ??= h; continue; }
         const g = partOf(h);
@@ -126,7 +144,7 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
             if (g === "contact") { if (/^(opening )?hours$/i.test(h)) hoursNext = true; else c.contact.sections.push((section = { heading: h, text: [] })); }
             continue;
           }
-          part = g; item = null; section = null;
+          part = g; item = null; section = null; card = null;
           if (g === "offerings") c.offerings.heading ??= h;
           if (g === "team") c.team.heading ??= h;
           if (g === "partners") c.partners.heading ??= h;
@@ -144,12 +162,26 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
           else { part = "section"; c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }) })); }
           continue;
         }
-        if (part === "offerings") { c.offerings.items.push({ name: h, text: [] }); item = h; continue; }
+        // On a page with heading levels, a section heading ends a part whose items are cards (offerings, partners); a card heading
+        // stays in it. Without levels, every heading in the part is an item, as before.
+        const endsPart = levels && !isSub && (part === "offerings" || part === "partners");
+        if (part === "offerings" && !endsPart) { c.offerings.items.push({ name: h, text: [] }); item = h; continue; }
         if (part === "team" && PERSON.test(h)) { c.team.people.push({ name: h, role: null, bio: [] }); item = h; continue; }
-        if (part === "partners") { if (!partnerNames.includes(h)) partnerNames.push(h); item = h; continue; }
-        if (part === "contact") { c.contact.sections.push((section = { heading: h, text: [] })); continue; }
+        if (part === "partners" && !endsPart) { if (!partnerNames.includes(h)) partnerNames.push(h); item = h; continue; }
+        // A FAQ is a section of its own wherever it sits, with its questions as cards; a card inside it stays in it.
+        const faq = /\bfaqs?\b|questions/i.test(h);
+        if (!faq && (part === "contact" || contactPage) && !(isSub && part === "section")) {
+          part = "contact"; card = null;
+          c.contact.sections.push((section = { heading: h, text: [] }));
+          continue;
+        }
+        // A card inside a section (a package, a step, a case study) stays with its section, with its own words.
+        if (isSub && part === "section" && section) {
+          (section.items ??= []).push((card = { name: h, text: [] }));
+          continue;
+        }
         // Any other heading starts a section of its own, kept whole.
-        part = "section"; item = null;
+        part = "section"; item = null; card = null;
         c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }) }));
         continue;
       }
@@ -167,6 +199,12 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
       const p = fix(part ?? "page", raw);
       if (part === "intro") c.intro.text.push(p);
       else if (part === "offerings" && item) c.offerings.items[c.offerings.items.length - 1].text.push(p);
+      // Text under a services heading with no service cards (their names may be tabs or buttons the reader cannot keep): it is
+      // kept, in order, as a section under that heading, rather than set aside. Nothing is guessed.
+      else if (part === "offerings") {
+        if (!section || section.heading !== c.offerings.heading) c.sections.push((section = { heading: c.offerings.heading ?? "Services", text: [], ...(home ? {} : { from: path }) }));
+        section.text.push(p);
+      }
       else if (part === "team") {
         const person = c.team.people[c.team.people.length - 1];
         // A short line with no full stop after the last bio is an empty heading (a team block with no members): dropped, and listed.
@@ -176,6 +214,7 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
       } else if (part === "partners") partnerParas.push({ p, under: item });
       else if (part === "careers") c.careers.text.push(p);
       else if (part === "contact") (section ?? (c.contact.sections[c.contact.sections.length - 1] ??= { heading: c.contact.heading ?? "Contact", text: [] })).text.push(p);
+      else if (card) card.text.push(p);
       else if (section) section.text.push(p);
       else noticed.push(`A line on ${path} sits under no heading and is left out: "${p.slice(0, 80)}".`);
     }
@@ -207,7 +246,8 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
   c.name = companyName(pages[0]?.url, [c.intro.heading, extra.name, c.legal_name, ...titleParts(extra.title)]);
   if (!c.contact.email && extra.email) c.contact.email = extra.email;
   c.careers.apply_email = c.careers.heading ? c.contact.email : null;
-  c.sections = c.sections.filter((s) => s.text.length);
+  // A section is kept when it has words of its own or cards; a card with no words of its own (a plan name alone) is kept too.
+  c.sections = c.sections.filter((s) => s.text.length || s.items?.length);
   c.contact.sections = c.contact.sections.filter((s) => s.text.length);
   fitLimits(c, dropped);
   return { content: c, fixes, dropped: [...dropped], noticed };
@@ -236,8 +276,29 @@ export function companyName(siteUrl: string | undefined, candidates: (string | n
   return list[0] ?? "";
 }
 
+/**
+ * Keeps at most `max` items, sharing them out between groups (pages) in turn, so each page keeps its first sections before any page
+ * keeps more; the kept items stay in their original order. The rest go to `onLeft`, to be listed as dropped.
+ */
+export function fairShare<T>(list: T[], max: number, group: (x: T) => string, onLeft: (left: T[]) => void): T[] {
+  if (list.length <= max) return list;
+  const byGroup = new Map<string, number[]>();
+  list.forEach((x, i) => { const g = group(x); byGroup.set(g, [...(byGroup.get(g) ?? []), i]); });
+  const keepIdx = new Set<number>();
+  for (let round = 0; keepIdx.size < max; round++) {
+    let added = false;
+    for (const idxs of byGroup.values()) {
+      if (keepIdx.size >= max) break;
+      if (round < idxs.length) { keepIdx.add(idxs[round]); added = true; }
+    }
+    if (!added) break;
+  }
+  onLeft(list.filter((_, i) => !keepIdx.has(i)));
+  return list.filter((_, i) => keepIdx.has(i));
+}
+
 /** The most of each part a company brief holds (company-brief.ts). A big site can give more; the rest is listed as dropped, never cut silently. */
-export const LIMITS = { pages: 20, pageChars: 50_000, paragraphChars: 4000, sections: 30, paragraphs: 30, items: 40, people: 40, groupPeople: 60, groups: 20, contactSections: 10, hours: 14, socials: 10, roles: 40 } as const;
+export const LIMITS = { pages: 20, pageChars: 50_000, paragraphChars: 4000, sections: 60, paragraphs: 30, items: 40, people: 40, groupPeople: 60, groups: 20, contactSections: 10, hours: 14, socials: 10, roles: 40 } as const;
 
 /**
  * Keeps each part of the content within the brief's limits, in the site's own order, and says in `dropped` what was left out
@@ -259,7 +320,15 @@ export function fitLimits(c: CompanyContentT, dropped: Set<string>): void {
   const person = (p: CompanyContentT["team"]["people"][number]) => ({ ...p, bio: paras(p.bio, p.name) });
 
   c.intro.text = paras(c.intro.text, "the introduction");
-  c.sections = keep(c.sections, LIMITS.sections, "sections", (s) => s.heading).map((s) => ({ ...s, text: paras(s.text, `"${s.heading}"`) }));
+  // More sections than fit: every page keeps its share (the home page is not allowed to crowd out About or Contact), in the site's order.
+  c.sections = fairShare(c.sections, LIMITS.sections, (s) => s.from ?? "/", (left) => {
+    const shown = left.slice(0, 6).map((s) => `"${s.heading.slice(0, 60)}"`).join(", ");
+    dropped.add(`${left.length} more sections than a site page holds: ${shown}${left.length > 6 ? " and others" : ""}`);
+  }).map((s) => ({
+    ...s,
+    text: paras(s.text, `"${s.heading}"`),
+    ...(s.items ? { items: keep(s.items, LIMITS.items, `cards in "${s.heading}"`, (i) => i.name).map((i) => ({ ...i, text: paras(i.text, i.name) })) } : {}),
+  }));
   c.offerings.items = keep(c.offerings.items, LIMITS.items, "services", (i) => i.name).map((i) => ({ ...i, text: paras(i.text, i.name) }));
   c.partners.items = keep(c.partners.items, LIMITS.items, "partners", (i) => i.name).map((i) => ({ ...i, text: paras(i.text, i.name) }));
   c.team.people = keep(c.team.people, LIMITS.people, "people", (p) => p.name).map(person);

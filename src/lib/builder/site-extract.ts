@@ -176,8 +176,10 @@ export function extractPage(html: string, pageUrl: string): Page {
     // A long line is kept only when it is one paragraph: a wrapper that holds text blocks further down (a section in a span or a link) is the whole page again.
     if (t.length > SHORT_LINE_CHARS && $(el).find(TEXT_BLOCKS).length) return;
     seen.add(t);
-    // Headings are marked so each block of text can be matched to what it is (Commissions, FAQ, Exhibitions).
-    lines.push(/^h[1-4]$/i.test(el.tagName) ? `## ${t}` : t);
+    // Headings are marked so each block of text can be matched to what it is (Commissions, FAQ, Exhibitions). A section heading
+    // (h1, h2) gets "## " and a heading inside a section (h3, h4: a card, a plan, a step) gets "### ", so a reader can keep the
+    // cards with their section. Sites misuse levels often, so the mark is a hint: splitSections treats both the same.
+    lines.push(/^h[12]$/i.test(el.tagName) ? `## ${t}` : /^h[34]$/i.test(el.tagName) ? `### ${t}` : t);
   });
   const title = ($("title").text() || $("h1").first().text()).replace(/\s+/g, " ").trim().slice(0, 160);
   const actions: SiteAction[] = [];
@@ -212,7 +214,9 @@ export function splitSections(page: PageText): Omit<Section, "id">[] {
     body = [];
   };
   for (const line of page.text.split("\n")) {
-    if (line.startsWith("## ")) { flush(); heading = line.slice(3).trim(); } else body.push(line);
+    // Both heading marks start a section here, exactly as when every heading was "## ".
+    const h = /^#{2,3} /.exec(line);
+    if (h) { flush(); heading = line.slice(h[0].length).trim(); } else body.push(line);
   }
   flush();
   return out;
