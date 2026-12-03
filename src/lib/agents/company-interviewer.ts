@@ -20,6 +20,21 @@ import { saidPrivateTest } from "./local-interviewer";
 export const COMPANY_OPENER =
   "Hi! I'll help you make a new website for your company.\n\nDo you have an existing site that can be used for content? If so, paste its link. I'll read it and keep your own words, and you'll see what I found before anything is built.";
 export const COMPANY_ASK_LINK = "Do you have an existing site that can be used for content? If so, please paste its link (for example https://yourcompany.com). I'll read it and show you what I found.";
+
+/** The company's name in a first message like the Home card's ("A new website for my company, CreativeGray"), or null. */
+export function companyNameIn(text: string): string | null {
+  const m = /\b(?:my|our) (?:company|business|firm|studio|agency)\s*[,:-]?\s*(?:called|named|is)?\s*([^\n.!?]{2,60})$/i.exec(text.trim());
+  const name = m?.[1].trim().replace(/^["'“‘]|["'”’]$/g, "");
+  return name && !/^(a|an|the)\s/i.test(name) && !linkIn(name) ? name : null;
+}
+
+/**
+ * Scout's first reply: a warm welcome before anything is asked, by name when the owner gave it, then the one question.
+ * Later reminders use the shorter COMPANY_ASK_LINK.
+ */
+export function companyWelcome(name: string | null): string {
+  return `${name ? `Welcome, ${name}!` : "Welcome!"} I'm Scout, and I'll help you make your new website.\n\nDo you have an existing site we can use for content? Paste its link and I'll read it, keep your own words, and show you what I found before anything is built.`;
+}
 /** No site yet: the company pack builds from an existing site for now, so say so plainly instead of asking for a link again. */
 export const COMPANY_NO_SITE = "Thanks. For now I make company websites from an existing site's content, so I need a site to read. Starting without one is coming soon. If you have a page anywhere (an old site, or a page on another platform), paste its link and I'll use that.";
 const MAX_READS = 3;
@@ -318,7 +333,12 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       }
 
       const read0 = prev.company?.snap ? prev.company : null;
-      if (!read0) { bot(NO.test(text) ? COMPANY_NO_SITE : COMPANY_ASK_LINK); return { state: s, usage: none }; }
+      if (!read0) {
+        // The first reply welcomes the owner (by name when they gave it) before asking; a later one is the short reminder.
+        const first = !prev.msgs.some((m) => m.kind === "user");
+        bot(NO.test(text) && !first ? COMPANY_NO_SITE : first ? companyWelcome(companyNameIn(text)) : COMPANY_ASK_LINK);
+        return { state: s, usage: none };
+      }
 
       const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; address?: string; phone?: string; email?: string };
       const snap = read0.snap as unknown as { emails?: string[]; phones?: string[] };
