@@ -59,3 +59,23 @@ console.log("slips ok");
   assert.match(packNoteOf(fresh), /already on the page/);
   assert.equal(packNoteOf({ blocks: [] }), "", "other packs get no restaurant note");
 }
+
+// A design change gets Scout's take and the dials; a wording change does not, even if the model writes them.
+const design = await planChange(async () => ({ input: {
+  title: "Faint graph behind the hero", size: "substantial",
+  changes: ["The hero gets small light dots joined by faint lines, drifting slowly"],
+  instruction: "Add a decorative canvas behind the hero: about 40 light dots, hairline links between close dots, slow drift, pauses off screen, still for reduced motion.",
+  take: "Nice idea. The hero already has a moving headline and a spinning cube, so I'll keep the graph faint and slow so it sits behind them.",
+  dials: ["How many dots: about 40", "How faint the lines are: very faint", "Speed: a slow drift"],
+}, usage: u }), "add a faint graph like Obsidian behind the hero", ctx);
+assert.match(design.plan?.take ?? "", /spinning cube/);
+assert.equal(design.plan?.dials?.length, 3);
+const wording = await planChange(async () => ({ input: {
+  title: "New headline text", size: "small", changes: ["Hero headline now reads Stop writing parsers"], instruction: "Change the hero headline text to Stop writing parsers.",
+  take: "Good change.", dials: ["Headline: Stop writing parsers"],
+}, usage: u }), "x", ctx);
+assert.equal(wording.plan?.take, undefined, "no take for a wording change");
+assert.equal(wording.plan?.dials, undefined, "no dials for a wording change");
+let tsys = ""; await planChange(async (req) => { tsys = req.system; return { input: { answer: "That is fine." }, usage: u }; }, "x", ctx);
+assert.ok(tsys.includes('"take"') && /never turn a doable design idea down/i.test(tsys), "the prompt asks for a take that shapes, never refuses");
+console.log("take and dials ok");

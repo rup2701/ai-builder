@@ -17,6 +17,13 @@ export const ChangePlan = z.object({
   size: z.enum(["small", "substantial"]).optional(),
   /** The full instruction for the agent. Missing when the request cannot be done as a change to the public page. */
   instruction: z.string().trim().min(10).max(3000).optional(),
+  /**
+   * A design change only: Scout's honest take, as a designer would give it. Whether it fits this page, given what is
+   * already there, and how the plan makes it work. Never a refusal: a risky idea is shaped, not turned down.
+   */
+  take: z.string().trim().min(10).max(500).optional(),
+  /** A design change only: two to four settings the owner can ask to turn up or down after the preview, each with its value. */
+  dials: z.array(z.string().trim().min(3).max(120)).min(1).max(4).optional(),
   /** A short plain answer when the owner asked a question and did not ask for a change. Nothing is changed. */
   answer: z.string().trim().min(5).max(800).optional(),
   /** A plain sentence for the owner when the request is not something this can do. */
@@ -34,6 +41,8 @@ const TOOL: Tool = {
       changes: { type: "array", items: { type: "string" }, description: "One to four concrete results the owner will see, in plain words. State every choice you made for them, with the value." },
       size: { type: "string", enum: ["small", "substantial"], description: "small = only the text and figures shown on the page change (words, numbers, prices, labels, sentences), in as many places as they appear, including rounding or recalculating figures and updating every place that quotes them. substantial = anything that changes design, layout, spacing, color or behavior, or adds or removes a section. Only when you cannot tell which, substantial." },
       instruction: { type: "string", description: "One paragraph for the developer who makes the change: what to change, where, and the key values. At most 120 words. A long request is attached to it word for word, so do not copy it out in full." },
+      take: { type: "string", description: "Only for a substantial (design, layout, look or behavior) change. One to three plain sentences, as an experienced designer talking to the owner: whether it suits this page given what is already on it, any caution, and how this plan makes it work. Start with the owner's idea in a positive way. Never say no to something that can be done: shape it instead. Leave out for small wording changes." },
+      dials: { type: "array", items: { type: "string" }, description: "Only for a substantial change. Two to four settings the owner can ask to turn up or down after seeing the preview, each as 'Name: value' in plain words, for example 'How faint the lines are: very faint' or 'Speed: a slow drift'. Leave out for small wording changes." },
       answer: { type: "string", description: "Only when the owner asked a question and did not ask for a change. One to four plain sentences that answer it. Nothing is changed." },
       decline: { type: "string", description: "Only when the request cannot be done as a change to the public page. One plain sentence." },
     },
@@ -62,7 +71,8 @@ Rules:
 - The owner can attach pictures. When the request says pictures are attached, they are already saved as files on the site and the developer can use them, so never decline, never ask for the file again and never say you cannot see or use it. Plan where the picture goes (for a hero picture: the right side of the top section, in a frame) and say in "changes" that the attached picture is used as given.
 - Only the public page can change here. If the request is about the owner's sign-in or sign-ups, the database, payments or anything outside the page, set "decline" to one plain sentence and leave the rest out.
 - Set "size" to small when only text and figures shown on the page change (words, numbers, prices, labels), however many places they appear in. A price rule such as "round the yearly prices down" or "update the FAQ text" is small. Design, layout, color, spacing, behavior, or a new or removed section is substantial. Use substantial only when you cannot tell which.
-- "title" is at most eight plain words. Each line of "changes" is one result in plain words, at most 25 words. No code terms the owner did not use.`;
+- "title" is at most eight plain words. Each line of "changes" is one result in plain words, at most 25 words. No code terms the owner did not use.
+- For a substantial change, also write "take" and "dials", as a designer who knows this page would. In "take", react to the idea first and kindly, then use what you know about the page (its sections, its content, the changes already live) to say whether it fits and what to watch for, and how your plan handles it. For example: "Nice idea. The hero already has a moving headline and a spinning cube, so I'll keep the graph faint and slow so it sits behind them." A caution always comes with the way around it: never turn a doable design idea down, and never ask the owner a question. "dials" are the two to four things the owner is most likely to want to adjust after the preview, with the value you chose. Leave both out for small wording changes, answers and declines.`;
 
 const SECTION_NAMES: Record<string, string> = {
   hero: "the hero at the top (headline, button and product image)",
@@ -182,6 +192,11 @@ export async function planChange(
     if (!p.title || !p.changes?.length || !p.instruction) {
       console.error("change planner: reply is missing a title, results or instruction");
       return { plan: null, usage: r.usage };
+    }
+    // The take and the dials belong to design changes only: code keeps them for a substantial change and drops them otherwise.
+    if (p.size === "small") {
+      const { take: _take, dials: _dials, ...rest } = p;
+      return { plan: rest, usage: r.usage };
     }
     return { plan: p, usage: r.usage };
   } catch (e) {

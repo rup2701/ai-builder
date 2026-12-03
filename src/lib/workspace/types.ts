@@ -38,6 +38,10 @@ type MsgBody =
       changes?: string[];
       /** Small (wording only) changes publish straight away. Anything else is shown as a preview first. Missing means substantial. */
       size?: "small" | "substantial";
+      /** A design change only: Scout's take on the idea in this page's context (fit, caution, how the plan makes it work). */
+      take?: string;
+      /** A design change only: what the owner can ask to turn up or down after the preview, each with its value. */
+      dials?: string[];
       /** The change is live. It can be undone while it is the latest one. */
       published?: boolean;
       /** review: the change is made and checked, shown in a preview, and not live yet. */

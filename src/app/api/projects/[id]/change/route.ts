@@ -154,6 +154,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   let changes: string[] | undefined;
   let instruction = text + note;
   let size: "small" | "substantial" | undefined;
+  let take: string | undefined;
+  let dials: string[] | undefined;
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (apiKey) {
     const model = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
@@ -176,6 +178,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       // The planner may leave the file paths out of its rewrite; the agent always gets them.
       if (note && !plan.instruction.includes("/art/")) instruction += note;
       size = plan.size;
+      take = plan.take;
+      dials = plan.dials;
     }
   }
   let next: WorkspaceState = {
@@ -183,6 +187,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     msgs: state.msgs.map((m) => (m.kind === "site_change" && m.status === "proposed" ? ({ ...m, status: "cancelled" } as Msg) : m)),
   };
   next = pushMsg(next, { kind: "user", text });
-  next = pushMsg(next, { kind: "site_change", instruction, ...(title ? { title, changes, size } : {}), status: "proposed", ...(assets.length ? { assets } : {}) });
+  next = pushMsg(next, { kind: "site_change", instruction, ...(title ? { title, changes, size } : {}), ...(take ? { take } : {}), ...(dials?.length ? { dials } : {}), status: "proposed", ...(assets.length ? { assets } : {}) });
   return save(next);
 }

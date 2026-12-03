@@ -71,6 +71,12 @@ export default function SiteChangeCard({ msg, projectId, siteUrl, busy, onAction
       {msg.status === "proposed" && (
         <>
           <p className="text-md font-medium text-foreground">{msg.title ?? "I’ll change your site"}</p>
+          {/* A design change: Scout's take on the idea in this page's context, before the list of what changes. */}
+          {msg.take && (
+            <p className="mt-1.5 text-md leading-relaxed text-foreground/85" data-testid="change-take">
+              {msg.take}
+            </p>
+          )}
           {msg.changes?.length ? (
             <ul className="mt-1.5 list-disc space-y-1 rounded-xl bg-foreground/[0.04] py-2 pl-7 pr-3 text-md leading-relaxed text-foreground">
               {msg.changes.map((c, i) => (
@@ -80,6 +86,12 @@ export default function SiteChangeCard({ msg, projectId, siteUrl, busy, onAction
           ) : (
             <p className="mt-1.5 line-clamp-6 whitespace-pre-line rounded-xl bg-foreground/[0.04] px-3 py-2 text-md leading-relaxed text-foreground">{msg.instruction}</p>
           )}
+          {/* What can be turned up or down after the preview, so the owner knows the next request is easy. */}
+          {msg.dials?.length ? (
+            <p className="mt-2 text-sm leading-relaxed text-foreground/80" data-testid="change-dials">
+              <span className="font-medium text-foreground">Easy to adjust after the preview:</span> {msg.dials.join(" · ")}
+            </p>
+          ) : null}
           <p className="mt-2 text-xs leading-relaxed text-foreground/72">
             {msg.size === "small"
               ? "This is a small wording change, so it goes live as soon as it is made. You can undo it afterwards."
