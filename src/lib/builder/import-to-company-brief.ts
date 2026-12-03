@@ -41,9 +41,11 @@ export function tokens(text: string): Token[] {
     for (const o of [...new Set(all.filter((o, j) => j !== i && o.length >= 3 && o.length < t.length))].sort((a, b) => b.length - a.length)) if (rest.includes(o)) rest = rest.replace(o, "");
     return rest !== t && rest.replace(/[\s|·-]/g, "").length <= 3;
   });
+  // A heading set in pieces (a hero line in two spans) is followed by the same pieces as lines of their own: the heading keeps them.
+  const pieceOfHeading = all.map((t, i) => !head[i] && [1, 2, 3].some((d) => i - d >= 0 && head[i - d] && all[i - d].length > t.length && all[i - d].includes(t)));
   const out: Token[] = [];
   all.forEach((t, i) => {
-    if (runTogether[i]) return;
+    if (runTogether[i] || pieceOfHeading[i]) return;
     // A cut-short copy before a "Show More" toggle: another real line starts with it.
     if (!head[i] && all.some((o, j) => j !== i && !runTogether[j] && o.length > t.length && o.startsWith(t))) return;
     out.push(head[i] ? { h: t } : { p: t });
@@ -74,7 +76,7 @@ export type Mapped = {
 };
 
 /** The parts of the site from the pages read, word for word. The first page is the home page. */
-export function mapPages(pages: Page[], extra: { name?: string; email?: string; phone?: string; address?: string; socials?: { network: string; url: string }[] } = {}): Mapped {
+export function mapPages(pages: Page[], extra: { name?: string; title?: string; email?: string; phone?: string; address?: string; socials?: { network: string; url: string }[] } = {}): Mapped {
   const fixes: CompanyBriefT["fixes"] = [];
   const dropped = new Set<string>();
   const noticed: string[] = [];
@@ -202,14 +204,36 @@ export function mapPages(pages: Page[], extra: { name?: string; email?: string; 
     c.partners.items = [...partnerNames].sort((a, b) => firstAt(a) - firstAt(b)).map((n) => ({ name: n, text: texts.get(n)!, link: null }));
   }
 
-  // The name the site writes in its own hero wins over the reader's copy (which may be the page title).
-  c.name = (c.intro.heading ?? extra.name ?? c.legal_name ?? "").trim();
+  c.name = companyName(pages[0]?.url, [c.intro.heading, extra.name, c.legal_name, ...titleParts(extra.title)]);
   if (!c.contact.email && extra.email) c.contact.email = extra.email;
   c.careers.apply_email = c.careers.heading ? c.contact.email : null;
   c.sections = c.sections.filter((s) => s.text.length);
   c.contact.sections = c.contact.sections.filter((s) => s.text.length);
   fitLimits(c, dropped);
   return { content: c, fixes, dropped: [...dropped], noticed };
+}
+
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The pieces of a page title: "AI-Accelerated MVP Development Studio | CreativeGray" gives both sides. */
+export const titleParts = (title?: string | null): string[] => (title ?? "").split(/\s[|–—·:-]\s|\s\|\s?|\|/).map((s) => s.trim()).filter((s) => s.length >= 2 && s.length <= 80);
+
+/**
+ * The company's name, as the site writes it. The hero heading is often the name (Whitecube Learning Solutions), but a modern
+ * site leads with a promise ("From Napkin Sketch to Launch in 12 Weeks") and writes the name in the page title or the copyright
+ * line. The candidate that matches the site's own address wins (creativegray.co: CreativeGray); with no match, the hero heading,
+ * then the reader's name, then the legal name, as before. The name is still the site's own words: one of the candidates, unchanged.
+ */
+export function companyName(siteUrl: string | undefined, candidates: (string | null | undefined)[]): string {
+  const list = candidates.map((s) => (s ?? "").trim()).filter((s) => s.length >= 2 && s.length <= 120);
+  let label = "";
+  try { label = squash(new URL(siteUrl ?? "").hostname.replace(/^www\./, "").split(".")[0]); } catch { /* no address */ }
+  if (label.length >= 3) {
+    // Compared without the legal ending and spaces; the first candidate that matches wins, so the hero still leads when it is the name.
+    const matches = (s: string) => { const q = squash(s.replace(LEGAL, "")); return q.length >= 3 && (label.startsWith(q) || q.startsWith(label)); };
+    const hit = list.find(matches);
+    if (hit) return hit;
+  }
+  return list[0] ?? "";
 }
 
 /** The most of each part a company brief holds (company-brief.ts). A big site can give more; the rest is listed as dropped, never cut silently. */
@@ -294,7 +318,7 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
     ...snap.pages.slice(0, LIMITS.pages).filter((p) => p.text.length > LIMITS.pageChars).map((p) => `the end of the page ${p.url} (over ${LIMITS.pageChars} characters)`),
   ];
   const mapped = mapPages(pages, {
-    name: result?.name, email: snap.emails[0] ?? result?.email, phone: snap.phones[0] ?? result?.phone, address: result?.address,
+    name: result?.name, title: snap.pages[0]?.title, email: snap.emails[0] ?? result?.email, phone: snap.phones[0] ?? result?.phone, address: result?.address,
     socials: snap.socials.filter((s) => /^https:\/\//.test(s.url)).map((s) => ({ network: s.network, url: s.url })),
   });
   const c = { ...mapped.content, images: images(snap) };
