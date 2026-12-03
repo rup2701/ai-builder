@@ -1,6 +1,7 @@
 import { contrast, hexToOklch, oklchToHex } from "./design-tokens";
 import { parseHtml, visibleText, cssOf, parseCss, resolve, type TileCheck, type TileChecks } from "./tile-checks";
 import type { CompanyBriefT } from "./company-brief";
+import { COMPANY_LOOK_JSON } from "./site-pack.generated";
 
 /**
  * The style tile for a company site: the look a company build starts from, drawn by code from the company brief, with the
@@ -17,24 +18,30 @@ import type { CompanyBriefT } from "./company-brief";
  * Pure: no model, no database, no network.
  */
 
-export const COMPANY_TILE_VERSION = 1;
+export const COMPANY_TILE_VERSION = 2;
 
-/** The company pack's look, from its rules. Change these only with the runner's look.md, so the tile and the build agree. */
+/**
+ * The company pack's base look, read from the runner's vertical-packs/company/specs/look.json (synced into the Builder by
+ * npm run sync:site-pack). The same file is in every company build's specs, and a runner test keeps it the same as look.md,
+ * so the tile and the build start from one source. Owner adjustments are changes on top, in the brief; never edited here.
+ */
+type LookJson = {
+  colors: { paper: string; ink: string; inkSoft: string; rule: string; band: string; defaultAccent: string };
+  fonts: { display: string; headings: string; labels: string; body: string; headingWeight: number };
+  frame: { max: number; padDesktop: number; padPhone: number };
+  section: { desktop: number; phone: number };
+};
+const look = JSON.parse(COMPANY_LOOK_JSON) as LookJson;
 export const COMPANY_LOOK = {
-  paper: "#FBFAF8", // near-white neutral background
-  ink: "#17161C", // near-black body text
-  inkSoft: "#46444F",
-  rule: "#DCD9D2", // hairline between plain sections
-  band: "#F3F4F6", // the very light neutral band behind one or two sections (never the accent)
-  defaultAccent: "#3B4A7A", // used only when the owner gave no brand color; marked as a default
-  display: "Fraunces", // Editorial: display and headings Fraunces 600
-  body: "Inter", // Editorial: labels and body Inter
-  headingWeight: 600,
-  frame: 1340, // company pack: at most 1340 px, padding inside
-  padDesktop: 40,
-  padPhone: 24,
-  sectionDesktop: 128, // company pack: 8rem above and below from 768 px
-  sectionPhone: 80, // 4 to 6rem on a phone
+  ...look.colors,
+  display: look.fonts.display,
+  body: look.fonts.body,
+  headingWeight: look.fonts.headingWeight,
+  frame: look.frame.max,
+  padDesktop: look.frame.padDesktop,
+  padPhone: look.frame.padPhone,
+  sectionDesktop: look.section.desktop,
+  sectionPhone: look.section.phone,
 } as const;
 
 export type CompanyTokens = {
