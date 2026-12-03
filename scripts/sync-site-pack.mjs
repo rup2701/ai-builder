@@ -22,5 +22,8 @@ out += `export const SHOWCASE_DIRECTION_JSON = ${JSON.stringify(direction)};\n`;
 // The bento table of the showcase look.md as grid cells (layout.json), for the style tile (APP-42). look.md stays the rule for the build.
 const layout = JSON.stringify(JSON.parse(await read("product-showcase", "layout.json")), null, 2);
 out += `export const SHOWCASE_LAYOUT_JSON = ${JSON.stringify(layout)};\n`;
+// The company pack's base look as values (look.json), for the company style tile: the same file every company build gets in its specs.
+const companyLook = JSON.stringify(JSON.parse(await read("company", "specs/look.json")), null, 2);
+out += `export const COMPANY_LOOK_JSON = ${JSON.stringify(companyLook)};\n`;
 await writeFile(path.resolve("src/lib/builder/site-pack.generated.ts"), out);
-console.log(`Synced the site, product-showcase and local-business packs from ${runner}`);
+console.log(`Synced the site, product-showcase, local-business and company packs from ${runner}`);

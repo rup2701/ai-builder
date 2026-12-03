@@ -47,4 +47,16 @@ await test("an owner color that is too light is darkened in its hue until text a
   assert.equal(companyAccent("#483d8b").note, null, "a readable owner color is used as given");
 });
 
+await test("the tile's look is the runner's look.json, synced: one source for the tile and the build", async () => {
+  const { COMPANY_LOOK_JSON } = await import("../src/lib/builder/site-pack.generated");
+  const v = JSON.parse(COMPANY_LOOK_JSON);
+  assert.equal(COMPANY_LOOK.frame, v.frame.max);
+  assert.equal(COMPANY_LOOK.sectionDesktop, v.section.desktop);
+  assert.equal(COMPANY_LOOK.paper, v.colors.paper);
+  assert.equal(COMPANY_LOOK.display, v.fonts.display);
+  const { brief } = importToCompanyBrief(snap, owner, { vertical: "software studio" });
+  const { html } = companyTile(brief);
+  assert.ok(html.includes(`--frame:${v.frame.max}px`) && html.includes(`--section:${v.section.desktop}px`) && html.includes(`--paper:${v.colors.paper}`), "the page's tokens are look.json's values");
+});
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
