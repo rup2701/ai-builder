@@ -126,6 +126,11 @@ export type CompanyAnswers = {
   icons?: "line" | "filled" | "photos" | "illustrations" | "type";
   /** Sites or brands the owner admires. */
   inspiration?: string[];
+  /** Fonts on top of the direction, kept from the current site (or asked for). */
+  fonts?: { display?: string; headings?: string; labels?: string; body?: string };
+  /** The look was kept from the company's current site; true when that site was dark (the new site is light for now). */
+  keptSiteLook?: boolean;
+  siteWasDark?: boolean;
   /** The direction code chose (from their words, or proposed when they had no preference), and why. */
   direction?: "Editorial" | "Precise" | "Ledger";
   directionWhy?: string;

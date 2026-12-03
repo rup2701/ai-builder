@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import { ImportError, safeFetchHtml, type FetchDeps } from "./safe-fetch";
+import { siteBrand, type SiteBrand } from "./site-brand";
 
 /**
  * Turns pages of an existing website into plain facts. Nothing here calls a model.
@@ -28,6 +29,8 @@ export type SiteSnapshot = {
   linksSeen: { href: string; text: string; read: boolean; why?: string }[];
   /** True when a page has an email box to sign up (a newsletter), seen before forms are stripped for reading. */
   signup: boolean;
+  /** The site's own fonts and colors, read from the home page's CSS (site-brand.ts), or null when the site states none. */
+  brand?: SiteBrand | null;
 };
 
 export const MAX_PAGES = 7;
@@ -273,6 +276,8 @@ export function planSubpages(links: { href: string; text: string }[], rootUrl: s
 export async function crawlSite(raw: string, deps: FetchDeps = {}): Promise<SiteSnapshot> {
   const home = await safeFetchHtml(raw, deps);
   const first = extractPage(home.html, home.url);
+  // The brand comes from the home page's styles, read alongside the pages; it never stops the read.
+  const brandRead = siteBrand(home.html, home.url, deps);
   const pages = [first];
   // Two spare addresses, so a page that is a copy of one already read (Squarespace often links /about and /about-1) does not use up a page.
   const { chosen, skipped } = planSubpages(first.links, home.url, MAX_PAGES + 1);
@@ -300,7 +305,9 @@ export async function crawlSite(raw: string, deps: FetchDeps = {}): Promise<Site
   }
   if (!kept.length) throw new ImportError("I could not find readable text on that website. It may be built in a way I cannot read yet.");
   const uniq = <T,>(xs: T[], key: (x: T) => string) => xs.filter((x, i) => xs.findIndex((y) => key(y) === key(x)) === i);
+  const brand = await brandRead;
   return {
+    brand,
     rootUrl: home.url,
     title: first.page.title,
     description: first.description,

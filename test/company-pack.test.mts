@@ -469,4 +469,26 @@ await test("what code took from an answer shows as What I understood, and never 
   assert.equal(bare.state.company?.step, "changes");
 });
 
+await test("a site that states its brand: the visual question offers to keep it, and keep puts its fonts and accent on top of the direction", async () => {
+  const brand = { heading: { found: "Satoshi", font: "Satoshi" as const }, body: { found: "Inter", font: "Inter" as const }, labels: { found: "Space Grotesk", font: "Space Grotesk" as const }, accent: "#126FFF", accentFrom: "named" as const, background: "#222222", dark: true };
+  const readBranded = async (): Promise<CompanyRead> => ({ ...(await read()), snap: { ...snap, brand } });
+  const ai = makeCompanyInterviewer(readBranded);
+  const a = await ai.turn(start(), "larkfield.example");
+  const v = await answerAll(ai, a.state, ["yes", "skip", "yes", "expert but approachable"]);
+  assert.match(last(v), /Your current site uses Satoshi headlines with Inter text and Space Grotesk labels, blue accent \(#126FFF\), on a dark background\. Keep that look/);
+  const kept = await answerAll(ai, v, ["keep it, and we like ideo.com"]);
+  assert.match(last(kept), /Look: Precise: Satoshi headlines with Inter text and Space Grotesk labels, your color #126fff as the one accent.*on a light background for now/);
+  const saved = await answerAll(ai, kept, ["no", "yes"]);
+  const b = saved.site?.brief as unknown as { look: { direction: string; accent: string; fonts: Record<string, string>; site_brand: { heading: string; dark: boolean }; owner_choices: { part: string; owner_words: string }[] }; onboarding: { inspiration: string[] } };
+  assert.equal(b.look.direction, "Precise");
+  assert.deepEqual(b.look.fonts, { display: "Satoshi", headings: "Satoshi", body: "Inter", labels: "Space Grotesk" });
+  assert.equal(b.look.accent, "#126fff");
+  assert.equal(b.look.site_brand.heading, "Satoshi");
+  assert.ok(b.look.owner_choices.some((c) => c.part === "kept from the current site" && c.owner_words === "keep it, and we like ideo.com"));
+  assert.deepEqual(b.onboarding.inspiration, ["https://ideo.com"]);
+  // No preference: Scout proposes keeping their own look.
+  const p = await answerAll(ai, v, ["not really"]);
+  assert.match(last(p), /Here's what I'd suggest, from your current site: Precise: Satoshi headlines/);
+});
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

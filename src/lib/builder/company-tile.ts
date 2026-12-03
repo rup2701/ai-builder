@@ -3,6 +3,7 @@ import { parseHtml, visibleText, cssOf, parseCss, resolve, type TileCheck, type 
 import type { CompanyBriefT } from "./company-brief";
 import { COMPANY_LOOK_JSON } from "./site-pack.generated";
 import { DIRECTIONS, DEFAULT_DIRECTION, type DirectionName } from "./company-direction";
+import { FONT_LIBRARY } from "./site-brand";
 
 /**
  * The style tile for a company site: the look a company build starts from, drawn by code from the company brief, with the
@@ -82,7 +83,8 @@ export function companyTokens(brief: Pick<CompanyBriefT, "look" | "onboarding">)
   return {
     paper: L.paper, ink: L.ink, inkSoft: L.inkSoft, rule: L.rule, band: L.band,
     accent, onAccent: WHITE, accentNote: note,
-    direction: name, display: d.display, labels: d.labels, body: d.body, headingWeight: d.headingWeight, tabularNumbers: d.tabularNumbers,
+    // Fonts the owner kept from their site (or asked for) sit on top of the direction's: the owner's change to the base look.
+    direction: name, display: brief.look.fonts?.display ?? d.display, labels: brief.look.fonts?.labels ?? d.labels, body: brief.look.fonts?.body ?? d.body, headingWeight: d.headingWeight, tabularNumbers: d.tabularNumbers,
     accentBlock: /confident/i.test(d.accent), feel: d.feel, icons: brief.onboarding.icons ?? null,
     frame: L.frame, padDesktop: L.padDesktop, padPhone: L.padPhone, sectionDesktop: L.sectionDesktop, sectionPhone: L.sectionPhone,
   };
@@ -95,11 +97,22 @@ export const COMPANY_TEMPLATE_WORDS = [
   "The look", "Display and headings", "Labels and body", "Background", "Text", "Accent", "Band",
   "Results", "Partners", "Team", "Services", "Your sections", "Direction", "Icons and graphics",
   // The directions, their fonts and feel (look.json), and the icon styles, as the look strip names them.
-  ...Object.keys(DIRECTIONS), ...Object.values(DIRECTIONS).flatMap((d) => [d.display, d.labels, d.body, d.feel]),
+  ...Object.keys(DIRECTIONS), ...Object.values(DIRECTIONS).flatMap((d) => [d.display, d.labels, d.body, d.feel]), ...FONT_LIBRARY,
   "Simple line icons", "Bold filled icons", "Photos of real work", "Illustrations", "Type only, no icons",
 ];
 const ICON_WORDS: Record<string, string> = { line: "Simple line icons", filled: "Bold filled icons", photos: "Photos of real work", illustrations: "Illustrations", type: "Type only, no icons" };
 const fontFamily = (name: string) => name === "Fraunces" ? "family=Fraunces:opsz,wght@9..144,600" : `family=${name.replace(/ /g, "+")}:wght@400;500;600`;
+/** Satoshi comes from Fontshare, not Google Fonts (look-base.md); everything else in the library from Google Fonts. */
+const FONTSHARE = new Set(["Satoshi"]);
+function fontLinks(names: string[]): string {
+  const all = [...new Set(names)];
+  const google = all.filter((n) => !FONTSHARE.has(n));
+  const share = all.filter((n) => FONTSHARE.has(n));
+  return [
+    google.length ? `<link href="https://fonts.googleapis.com/css2?${google.map(fontFamily).join("&")}&display=swap" rel="stylesheet">` : "",
+    share.length ? `<link href="https://api.fontshare.com/v2/css?${share.map((n) => `f[]=${n.toLowerCase()}@400,500,700`).join("&")}&display=swap" rel="stylesheet">` : "",
+  ].join("");
+}
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const GOAL_LABEL = { email: "Email us", call: "Call us", visit: "Visit us" } as const;
@@ -132,7 +145,7 @@ export function companyTile(brief: CompanyBriefT): { html: string; tokens: Compa
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(c.name)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?${[...new Set([t.display, t.labels, t.body])].map(fontFamily).join("&")}&display=swap" rel="stylesheet">
+${fontLinks([t.display, t.labels, t.body])}
 <style>
 :root{--paper:${t.paper};--ink:${t.ink};--ink-soft:${t.inkSoft};--rule:${t.rule};--band:${t.band};--accent:${t.accent};--on-accent:${t.onAccent};
 --display:"${t.display}",${t.display === "Fraunces" ? "Georgia,serif" : "system-ui,sans-serif"};--labels:"${t.labels}",system-ui,sans-serif;--body:"${t.body}",system-ui,sans-serif;--heading-weight:${t.headingWeight};
