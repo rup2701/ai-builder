@@ -1,6 +1,7 @@
 import { importToCompanyBrief, type Consent } from "@/lib/builder/import-to-company-brief";
 import type { ReadCompanyWebsite } from "@/lib/builder/read-website";
 import { validateCompanyBrief, type CompanyBriefT } from "@/lib/builder/company-brief";
+import { chooseDirection, describeDirection, iconStyleIn, linksIn, DEFAULT_DIRECTION } from "@/lib/builder/company-direction";
 import { pushMsg } from "@/lib/workspace/state";
 import type { CompanyAnswers, CompanyStep, WorkspaceState } from "@/lib/workspace/types";
 import type { Interviewer } from "./interviewer";
@@ -68,20 +69,44 @@ export function foundText(b: CompanyBriefT, pages: number): string {
 
 // ---- the short interview after the read ----
 
-export const STEPS: CompanyStep[] = ["about", "serves", "goal", "feel", "changes"];
+/** The questions in order. visualConfirm comes only after Scout proposed a look; review always ends it. */
+export const STEPS: CompanyStep[] = ["about", "serves", "goal", "tone", "visual", "changes", "review"];
 const SKIP = /^(skip|no|none|nothing|nope|pass|not really|no thanks|n\/a|-)[\s.!]*$/i;
-const YESISH = /^(yes|yeah|yep|yup|correct|right|that'?s right|exactly|sure|ok|okay)\b/i;
-const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
+const YESISH = /^(yes|yeah|yep|yup|correct|right|that'?s right|exactly|sure|ok|okay|sounds good|looks good|perfect|great|love it|go ahead|save( it)?)\b/i;
+/** No preference about the look: Scout proposes one. */
+const NO_PREFERENCE = /^(not really|no( preference)?|none|nothing|skip|you (choose|decide|pick)|up to you|surprise me|suggest( one| something)?|i don'?t know|no idea|not sure)[\s.!]*$/i;
 /** Not an answer: a pause, a shrug or a question back. Asked again in one plain line, and nothing moves on. */
-const FILLER = /^(h+m+|u+m+|uh+|maybe( later)?|later|idk|i don'?t know|not sure|dunno|what\??|why\??|\?+)[\s.!?]*$/i;
+const FILLER = /^(h+m+|u+m+|uh+|maybe( later)?|later|idk|dunno|what\??|why\??|\?+)[\s.!?]*$/i;
+const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 const unquote = (t: string) => t.trim().replace(/^["'“‘]+|["'”’]+$/g, "").replace(/[\s.]+$/, "").trim();
 
 type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null };
 const suggestedGoal = (f: Facts): "email" | "call" | "visit" => (f.email ? "email" : f.phone ? "call" : "visit");
 const GOAL_WORDS = { email: "email you", call: "call you", visit: "visit you" } as const;
+const ICON_PHRASE = { line: "simple line icons", filled: "bold filled icons", photos: "photos of real work", illustrations: "illustrations", type: "type only, no icons" } as const;
 
-/** The question for a step, filled with what the read found. */
-export function question(step: CompanyStep, f: Facts): string {
+/** The look in one plain line: the direction, its type, the accent and the icons. */
+function lookLine(a: CompanyAnswers): string {
+  const dir = a.direction ?? DEFAULT_DIRECTION;
+  const accent = a.brand_color ? `your color ${a.brand_color} as the one accent` : "one accent color, a default until you give me yours";
+  return `${dir}: ${describeDirection(dir)}, ${accent}, ${ICON_PHRASE[a.icons ?? "line"]}`;
+}
+
+/** The labelled summary the owner reviews before anything is saved. */
+function summary(name: string, a: CompanyAnswers): string {
+  const lines = [`Here's the brief for ${name}:`, "", `- What you do: ${a.vertical ?? "(not given)"}`];
+  if (a.serves?.length) lines.push(`- Your customers: ${list(a.serves)}`);
+  lines.push(`- First step for visitors: ${GOAL_WORDS[a.visitor_goal ?? "email"]}`);
+  lines.push(`- Tone and style: ${a.tone ?? "professional and approachable (my default)"}`);
+  lines.push(`- Visual design: ${lookLine(a)}`);
+  if (a.inspiration?.length) lines.push(`- Looks you admire: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "")))}`);
+  if (a.changes) lines.push(`- Done differently: ${a.changes}`);
+  lines.push("", "Does this look right? Say yes to save it, or name the part to change: what you do, customers, first step, tone, visual design or done differently.");
+  return lines.join("\n");
+}
+
+/** The question for a step, filled with what the read found and what was said. */
+export function question(step: CompanyStep, f: Facts, a: CompanyAnswers = {}): string {
   switch (step) {
     case "about":
       return f.kind
@@ -94,17 +119,39 @@ export function question(step: CompanyStep, f: Facts): string {
       const has = f.email ? "an email address" : f.phone ? "a phone number" : "no email or phone";
       return `What should a visitor do first: email you, call you, or visit you? Your site gives ${has}, so I'd suggest they ${GOAL_WORDS[g]}. Reply email, call or visit, or yes for ${g}.`;
     }
-    case "feel":
-      return "How should the new site feel, in a few words? For example: professional and approachable, bold and modern, or calm and warm. If you have a brand color, add its code too, like #483d8b. Or say skip.";
+    case "tone":
+      return "How should your site sound and feel? For example: confident and warm, calm and expert, or bold and playful. Or say skip.";
+    case "visual":
+      return "Now the look. Any preferences for colors, fonts or icons? Or websites and brands whose look you admire? Paste links if you like. If not, just say not really and I'll suggest a look.";
+    case "visualConfirm":
+      return `Here's what I'd suggest, ${a.directionWhy ?? "as a start"}: ${lookLine(a)}. Sounds good, or would you change anything?`;
     case "changes":
       return "Last one: anything you'd like done differently from your current site? For example: \"add a light mode\", \"make it feel less corporate\", or \"put our case studies first\". Or say no.";
+    case "review":
+      return summary(f.name, a);
   }
 }
 
+/** The look from the owner's own words: colors, sites they admire, icon style, and the direction their words point to. */
+function readVisual(text: string, a: CompanyAnswers): Partial<CompanyAnswers> {
+  const colors = [...text.matchAll(/#[0-9a-f]{6}\b/gi)].map((m) => m[0].toLowerCase());
+  const links = linksIn(text);
+  const words = unquote(text.replace(/#[0-9a-f]{6}\b/gi, "").replace(/(https?:\/\/\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\S*)/gi, "").replace(/\s{2,}/g, " ").replace(/^[\s,;.]+|[\s,;.]+$/g, ""));
+  const icons = iconStyleIn(text) ?? a.icons ?? undefined;
+  const chosen = chooseDirection({ visual: words || null, tone: a.tone, vertical: a.vertical });
+  return {
+    ...(colors[0] ? { brand_color: colors[0] } : {}),
+    ...(links.length ? { inspiration: links } : {}),
+    ...(words.length >= 2 ? { visual: words.slice(0, 400) } : {}),
+    ...(icons ? { icons } : {}),
+    direction: chosen.direction, directionWhy: chosen.why,
+  };
+}
+
 /** Code reads the answer to a step: what to keep, or one plain line asking again. */
-export function parseAnswer(step: CompanyStep, raw: string, f: Facts): { ok: true; set: Partial<CompanyAnswers> } | { ok: false; again: string } {
+export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: CompanyAnswers = {}): { ok: true; set: Partial<CompanyAnswers>; propose?: boolean } | { ok: false; again: string } {
   const text = raw.trim();
-  if (FILLER.test(text)) return { ok: false, again: step === "serves" ? "List a few kinds of customers, separated by commas, or say skip." : step === "goal" ? "Reply email, call or visit." : step === "about" ? `Please say in a sentence what ${f.name} does. It only steers the design.` : step === "feel" ? "A few words for how the site should feel, or say skip." : "Tell me what you'd like done differently, or say no." };
+  if (FILLER.test(text)) return { ok: false, again: step === "serves" ? "List a few kinds of customers, separated by commas, or say skip." : step === "goal" ? "Reply email, call or visit." : step === "about" ? `Please say in a sentence what ${f.name} does. It only steers the design.` : step === "review" ? "Say yes to save the brief, or name the part to change." : "Tell me in a few words, or say skip." };
   switch (step) {
     case "about": {
       if (YESISH.test(text) && f.kind && wordCount(text) <= 4) return { ok: true, set: { vertical: f.kind } };
@@ -125,31 +172,45 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts): { ok: tru
       if (pick === "email" && !f.email) return { ok: false, again: "Your site has no email address yet, so visitors can't email you. Reply call or visit, or add your email to your site first." };
       return { ok: true, set: { visitor_goal: pick } };
     }
-    case "feel": {
+    case "tone": {
+      if (SKIP.test(text)) return { ok: true, set: {} };
       const color = colorIn(text) ?? undefined;
       const tone = unquote(text.replace(/#[0-9a-f]{6}\b/gi, "").replace(/\b(our |the |my )?(brand )?colou?r( code)?( is)?\b:?/gi, "").replace(/\s*[,;]\s*$/, ""));
-      if (SKIP.test(text) || (!tone && !color)) return { ok: true, set: {} };
-      if (tone && tone.length > 80) return { ok: false, again: "A few words, please, like \"calm and warm\" or \"bold and modern\"." };
-      return { ok: true, set: { ...(tone && tone.length >= 2 && !SKIP.test(tone) ? { tone } : {}), ...(color ? { brand_color: color } : {}) } };
+      if (tone.length > 80) return { ok: false, again: "A few words, please, like \"calm and warm\" or \"bold and modern\"." };
+      return { ok: true, set: { ...(tone.length >= 2 ? { tone } : {}), ...(color ? { brand_color: color } : {}) } };
+    }
+    case "visual": {
+      // No preference: Scout proposes a look from the tone and what the company does, and asks if it sounds good.
+      if (NO_PREFERENCE.test(text)) {
+        const chosen = chooseDirection({ tone: a.tone, vertical: a.vertical });
+        return { ok: true, set: { direction: chosen.direction, directionWhy: chosen.why, icons: a.icons ?? "line" }, propose: true };
+      }
+      return { ok: true, set: readVisual(text, a) };
+    }
+    case "visualConfirm": {
+      if (YESISH.test(text)) return { ok: true, set: {} };
+      // Anything else is the owner's own take on the look: read it like an answer to the visual question.
+      return { ok: true, set: readVisual(text, a) };
     }
     case "changes": {
       if (SKIP.test(text)) return { ok: true, set: {} };
       return { ok: true, set: { changes: text.slice(0, 400) } };
     }
+    case "review":
+      return YESISH.test(text) ? { ok: true, set: {} } : { ok: false, again: "Say yes to save the brief, or name the part to change: what you do, customers, first step, tone, visual design or done differently." };
   }
 }
 
-/** What the brief now says, in one short message, so the owner sees what was understood before building. */
-function savedText(b: CompanyBriefT, a: CompanyAnswers): string {
-  const o = b.onboarding;
-  const lines = [`Thank you. Your brief is saved: ${b.content.name}, in your own words from your website.`, "", `- What you do: ${o.vertical}`];
-  if (o.serves.length) lines.push(`- Your customers: ${list(o.serves)}`);
-  lines.push(`- Visitors will be invited to ${GOAL_WORDS[o.visitor_goal]}`);
-  lines.push(`- The site should feel ${o.tone}${o.tone_assumed ? " (my default; say if you want something else)" : ""}`);
-  if (o.brand_color) lines.push(`- Main color: ${o.brand_color}`);
-  if (a.changes) lines.push(`- Done differently, as you asked: ${a.changes}`);
-  lines.push("", "You can read it next to this chat. Press Build my site when you're ready.");
-  return lines.join("\n");
+/** The part of the brief the owner names at the review, as the step that asks it again. */
+export function partNamed(text: string): CompanyStep | null {
+  const t = text.toLowerCase();
+  if (/visual|look|design|colou?r|font|icon|brand|inspiration|admire/.test(t)) return "visual";
+  if (/tone|feel|sound|style/.test(t)) return "tone";
+  if (/customer|audience|serve|client/.test(t)) return "serves";
+  if (/first step|visitor|e-?mail|call|visit/.test(t)) return "goal";
+  if (/what (you|we) do|about|description|business/.test(t)) return "about";
+  if (/differ|change|light mode/.test(t)) return "changes";
+  return null;
 }
 
 export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
@@ -199,13 +260,34 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       const snap = read0.snap as unknown as { emails?: string[]; phones?: string[] };
       const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null };
       const step = read0.step ?? "about";
-      const parsed = parseAnswer(step, text, facts);
+      const prior = read0.answers ?? {};
+      // At the review, naming a part asks that question again; once answered, the review comes back.
+      if (step === "review") {
+        const part = YESISH.test(text) ? null : partNamed(text);
+        if (part) {
+          s = { ...s, company: { ...read0, step: part, answers: { ...prior, revisit: true } } };
+          bot(question(part, facts, prior));
+          return { state: s, usage: none };
+        }
+      }
+      const parsed = parseAnswer(step, text, facts, prior);
       if (!parsed.ok) { bot(parsed.again); return { state: s, usage: none }; }
-      const answers: CompanyAnswers = { ...(read0.answers ?? {}), ...parsed.set };
-      const next = STEPS[STEPS.indexOf(step) + 1];
+      const answers: CompanyAnswers = { ...prior, ...parsed.set };
+      // Scout proposed a look (no preference given): ask if it sounds good before moving on.
+      if (step === "visual" && parsed.propose) {
+        s = { ...s, company: { ...read0, step: "visualConfirm", answers } };
+        bot(question("visualConfirm", facts, answers));
+        return { state: s, usage: none };
+      }
+      const after = step === "visualConfirm" ? "visual" : step;
+      const next: CompanyStep | undefined = answers.revisit && step !== "review" ? "review" : STEPS[STEPS.indexOf(after) + 1];
       if (next) {
-        s = { ...s, company: { ...read0, step: next, answers } };
-        bot(question(next, facts));
+        const { revisit: _revisit, ...kept } = answers;
+        const nextAnswers = next === "review" ? kept : answers;
+        s = { ...s, company: { ...read0, step: next, answers: nextAnswers } };
+        // The owner's own take on the look gets a one-line read-back, so they see what code understood.
+        const readBack = step === "visual" ? `Got it: ${lookLine(nextAnswers)}.\n\n` : "";
+        bot(readBack + question(next, facts, nextAnswers));
         return { state: s, usage: none };
       }
 
@@ -222,19 +304,25 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
           ...(answers.visitor_goal ? { visitor_goal: answers.visitor_goal } : {}),
           ...(answers.tone ? { tone: answers.tone, tone_assumed: false } : {}),
           ...(answers.brand_color ? { brand_color: answers.brand_color } : {}),
+          ...(answers.visual ? { visual: answers.visual } : {}),
+          ...(answers.icons ? { icons: answers.icons } : {}),
+          ...(answers.inspiration ? { inspiration: answers.inspiration } : {}),
         };
         const { siteName: _siteName, ...readerFacts } = factsRaw;
         let { brief } = importToCompanyBrief(read0.snap as never, consent, given, readerFacts);
-        if (answers.changes) {
-          brief = { ...brief, look: { ...brief.look, owner_choices: [...brief.look.owner_choices, { part: "what to do differently", value: answers.changes, owner_words: answers.changes }] } };
-          const v = validateCompanyBrief(brief);
-          if (!v.ok) throw new Error(v.error);
-          brief = v.brief;
-        }
+        // The direction code chose, and the owner's own words, as owner choices on top of the base look.
+        const direction = answers.direction ?? chooseDirection({ visual: answers.visual, tone: answers.tone, vertical: answers.vertical }).direction;
+        const choices = [...brief.look.owner_choices];
+        if (answers.visual) choices.push({ part: "visual style", value: lookLine(answers), owner_words: answers.visual });
+        if (answers.inspiration?.length) choices.push({ part: "looks admired", value: `cues only, never their words or layout: ${answers.inspiration.join(", ")}`, owner_words: answers.inspiration.join(", ") });
+        if (answers.changes) choices.push({ part: "what to do differently", value: answers.changes, owner_words: answers.changes });
+        const v = validateCompanyBrief({ ...brief, look: { ...brief.look, direction, owner_choices: choices } });
+        if (!v.ok) throw new Error(v.error);
+        brief = v.brief;
         s = { ...s, phase: "summary", company: { ...read0, step: undefined, answers }, site: { brief: brief as unknown as Record<string, unknown> } };
         bot(privateTest
           ? `Saved as a private test: ${brief.content.name}. It will be built behind a login and never published. Press Build my site when you're ready.`
-          : savedText(brief, answers));
+          : `Saved. The brief for ${brief.content.name} is ready, with your words from your website and the look we agreed: ${lookLine(answers)}. You can read it next to this chat. Press Build my site when you're ready.`);
         return { state: s, usage: none };
       } catch (e) {
         bot(`I could not make the brief: ${e instanceof Error ? e.message : "something went wrong"}`);

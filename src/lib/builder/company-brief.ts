@@ -13,10 +13,11 @@ const https = z.string().regex(/^https:\/\/\S+$/).max(500);
 const email = z.string().trim().email().max(120);
 
 /**
- * What the interview would collect (there is none in v1: they are set by hand or by defaults from the site).
+ * What the company interview collects after the read (company-interviewer.ts), or is set by hand.
  * Required: vertical, visitor_goal, language. The rest are optional, and a missing one changes the output as content.md says
  * (no proof: the proof block is off; no tone: professional and approachable, marked assumed; no color: the direction's default).
  */
+export const ICON_STYLES = ["line", "filled", "photos", "illustrations", "type"] as const;
 export const CompanyOnboarding = z.object({
   vertical: z.string().trim().min(2).max(160),
   serves: z.array(z.string().trim().min(1).max(80)).max(8).default([]),
@@ -27,6 +28,12 @@ export const CompanyOnboarding = z.object({
   language: z.literal("en"),
   proof_available: z.boolean().default(false),
   team_label: z.string().trim().min(1).max(30).nullable().default(null),
+  /** The owner's own words about colors, fonts, icons or look. Steers the direction; never shown as a sentence. */
+  visual: z.string().trim().min(2).max(400).nullable().default(null),
+  /** Icons and graphics: line or filled icons, photos of real work, illustrations, or type only. */
+  icons: z.enum(ICON_STYLES).nullable().default(null),
+  /** Sites or brands the owner admires, as links or names: cues for the look, never their words or layout. */
+  inspiration: z.array(z.string().trim().min(2).max(200)).max(6).default([]),
 });
 export type CompanyOnboardingT = z.infer<typeof CompanyOnboarding>;
 

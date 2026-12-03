@@ -2,6 +2,7 @@ import { contrast, hexToOklch, oklchToHex } from "./design-tokens";
 import { parseHtml, visibleText, cssOf, parseCss, resolve, type TileCheck, type TileChecks } from "./tile-checks";
 import type { CompanyBriefT } from "./company-brief";
 import { COMPANY_LOOK_JSON } from "./site-pack.generated";
+import { DIRECTIONS, DEFAULT_DIRECTION, type DirectionName } from "./company-direction";
 
 /**
  * The style tile for a company site: the look a company build starts from, drawn by code from the company brief, with the
@@ -18,7 +19,7 @@ import { COMPANY_LOOK_JSON } from "./site-pack.generated";
  * Pure: no model, no database, no network.
  */
 
-export const COMPANY_TILE_VERSION = 2;
+export const COMPANY_TILE_VERSION = 3;
 
 /**
  * The company pack's base look, read from the runner's vertical-packs/company/specs/look.json (synced into the Builder by
@@ -47,7 +48,9 @@ export const COMPANY_LOOK = {
 export type CompanyTokens = {
   paper: string; ink: string; inkSoft: string; rule: string; band: string;
   accent: string; onAccent: string; accentNote: string | null;
-  display: string; body: string; headingWeight: number;
+  direction: DirectionName; display: string; labels: string; body: string; headingWeight: number; tabularNumbers: boolean;
+  /** Precise uses the accent with confidence in one place (a solid block); Editorial and Ledger keep it sparing. */
+  accentBlock: boolean; feel: string; icons: string | null;
   frame: number; padDesktop: number; padPhone: number; sectionDesktop: number; sectionPhone: number;
 };
 
@@ -73,10 +76,14 @@ export function companyAccent(color: string | null | undefined, paper = COMPANY_
 export function companyTokens(brief: Pick<CompanyBriefT, "look" | "onboarding">): CompanyTokens {
   const L = COMPANY_LOOK;
   const { accent, note } = companyAccent(brief.look.accent ?? brief.onboarding.brand_color);
+  // The brief's direction (chosen by code from what the owner said) sets the fonts and how the accent is used.
+  const name = (brief.look.direction in DIRECTIONS ? brief.look.direction : DEFAULT_DIRECTION) as DirectionName;
+  const d = DIRECTIONS[name];
   return {
     paper: L.paper, ink: L.ink, inkSoft: L.inkSoft, rule: L.rule, band: L.band,
     accent, onAccent: WHITE, accentNote: note,
-    display: L.display, body: L.body, headingWeight: L.headingWeight,
+    direction: name, display: d.display, labels: d.labels, body: d.body, headingWeight: d.headingWeight, tabularNumbers: d.tabularNumbers,
+    accentBlock: /confident/i.test(d.accent), feel: d.feel, icons: brief.onboarding.icons ?? null,
     frame: L.frame, padDesktop: L.padDesktop, padPhone: L.padPhone, sectionDesktop: L.sectionDesktop, sectionPhone: L.sectionPhone,
   };
 }
@@ -86,8 +93,13 @@ export const COMPANY_TEMPLATE_WORDS = [
   "Home", "What we do", "About", "Contact", "Email us", "Call us", "Visit us", "Get in touch",
   "Indicative preview: your own words in the look your new site starts from. The final layout is designed in the build.",
   "The look", "Display and headings", "Labels and body", "Background", "Text", "Accent", "Band",
-  "Fraunces", "Inter", "Results", "Partners", "Team", "Services", "Your sections",
+  "Results", "Partners", "Team", "Services", "Your sections", "Direction", "Icons and graphics",
+  // The directions, their fonts and feel (look.json), and the icon styles, as the look strip names them.
+  ...Object.keys(DIRECTIONS), ...Object.values(DIRECTIONS).flatMap((d) => [d.display, d.labels, d.body, d.feel]),
+  "Simple line icons", "Bold filled icons", "Photos of real work", "Illustrations", "Type only, no icons",
 ];
+const ICON_WORDS: Record<string, string> = { line: "Simple line icons", filled: "Bold filled icons", photos: "Photos of real work", illustrations: "Illustrations", type: "Type only, no icons" };
+const fontFamily = (name: string) => name === "Fraunces" ? "family=Fraunces:opsz,wght@9..144,600" : `family=${name.replace(/ /g, "+")}:wght@400;500;600`;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const GOAL_LABEL = { email: "Email us", call: "Call us", visit: "Visit us" } as const;
@@ -120,20 +132,20 @@ export function companyTile(brief: CompanyBriefT): { html: string; tokens: Compa
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(c.name)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?${[...new Set([t.display, t.labels, t.body])].map(fontFamily).join("&")}&display=swap" rel="stylesheet">
 <style>
 :root{--paper:${t.paper};--ink:${t.ink};--ink-soft:${t.inkSoft};--rule:${t.rule};--band:${t.band};--accent:${t.accent};--on-accent:${t.onAccent};
---display:"${t.display}",Georgia,serif;--body:"${t.body}",system-ui,sans-serif;--heading-weight:${t.headingWeight};
+--display:"${t.display}",${t.display === "Fraunces" ? "Georgia,serif" : "system-ui,sans-serif"};--labels:"${t.labels}",system-ui,sans-serif;--body:"${t.body}",system-ui,sans-serif;--heading-weight:${t.headingWeight};
 --frame:${t.frame}px;--pad:${t.padDesktop}px;--section:${t.sectionDesktop}px;--h1:96px;--h2:56px;--h3:26px;--lead:22px;--text:17px}
 @media (max-width:767px){:root{--pad:${t.padPhone}px;--section:${t.sectionPhone}px;--h1:48px;--h2:36px;--h3:22px;--lead:19px;--text:16px}}
-*{box-sizing:border-box}html,body{margin:0}body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:var(--text);line-height:1.6;overflow-x:hidden}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:var(--text);line-height:1.6;overflow-x:hidden${t.tabularNumbers ? ";font-variant-numeric:tabular-nums" : ""}}
 .frame{max-width:var(--frame);margin:0 auto;padding:0 var(--pad)}
 .note{background:var(--band);color:var(--ink-soft);font-size:13px;padding:10px 0;text-align:center}
 header .frame{display:flex;align-items:center;justify-content:space-between;gap:24px;height:72px}
 .word{font-family:var(--display);font-weight:var(--heading-weight);font-size:22px;letter-spacing:-.01em}
 nav{display:flex;align-items:center;gap:28px;font-size:15px;color:var(--ink-soft)}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:15px;border-radius:2px;text-decoration:none}
-.label{display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}
+.label{display:inline-flex;align-items:center;gap:10px;font-family:var(--labels);font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}
 .label::before{content:"";width:9px;height:9px;border:2px solid var(--accent)}
 h1,h2{font-family:var(--display);font-weight:var(--heading-weight);letter-spacing:-.015em;margin:0}
 h1{font-size:var(--h1);line-height:1;max-width:14ch;margin-top:20px}
@@ -143,6 +155,7 @@ h3{font-family:var(--display);font-weight:var(--heading-weight);font-size:var(--
 .lead{font-size:var(--lead);line-height:1.5;color:var(--ink-soft);max-width:34ch;margin:28px 0 0;border-top:2px solid var(--ink);padding-top:24px}
 .stats{display:flex;flex-wrap:wrap;gap:28px 48px;margin:32px 0 0;padding:0;list-style:none}
 .stats li{font-family:var(--display);font-weight:var(--heading-weight);font-size:24px}
+.stats.block-accent{background:var(--accent);color:var(--on-accent);padding:28px 32px;gap:20px 56px}
 .actions{margin-top:36px}
 section.block{padding:var(--section) 0}
 section.band{background:var(--band)}
@@ -174,7 +187,7 @@ a{color:var(--accent)}
 ${c.intro.kicker ? `<p class="label">${esc(c.intro.kicker)}</p>` : ""}
 <h1>${esc(c.intro.heading ?? c.name)}</h1>
 ${c.intro.text[0] ? p(c.intro.text[0], "lead") : ""}
-${c.proof.results.length ? `<ul class="stats">${c.proof.results.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+${c.proof.results.length ? `<ul class="stats${t.accentBlock ? " block-accent" : ""}">${c.proof.results.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
 <div class="actions"><a class="btn" href="#">${goal}</a></div>
 </div></section>
 ${first ? `<section class="block band"><div class="frame"><p class="label">${esc(first.label)}</p><h2>${esc(first.heading)}</h2>
@@ -184,7 +197,8 @@ ${second ? `<section class="block"><div class="frame split"><div><p class="label
 ${names ? `<section class="block band"><div class="frame"><p class="label">${esc(names.label)}</p>${names.heading ? `<h2>${esc(names.heading)}</h2>` : ""}<ul class="names">${names.names.slice(0, 8).map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div></section>` : ""}
 <section class="block ruled"><div class="frame"><p class="label">The look</p>
 <div class="look"><ul>${swatch("Background", t.paper)}${swatch("Text", t.ink)}${swatch("Accent", t.accent)}${swatch("Band", t.band)}</ul>
-<div><p class="label">Display and headings</p><p class="type-display">${esc(t.display)}</p><p class="label">Labels and body</p><p class="type-body">${esc(t.body)}</p></div></div></div></section>
+<div><p class="label">Direction</p><p class="type-display">${esc(t.direction)}</p><p class="type-body">${esc(t.feel)}</p>
+<p class="label">Display and headings</p><p class="type-display">${esc(t.display)}</p><p class="label">Labels and body</p><p class="type-body">${esc(t.labels)}</p>${t.labels !== t.body ? `<p class="type-body">${esc(t.body)}</p>` : ""}${t.icons ? `<p class="label">Icons and graphics</p><p class="type-body">${esc(ICON_WORDS[t.icons])}</p>` : ""}</div></div></div></section>
 </main>
 <footer><div class="frame"><span class="word">${esc(c.name)}</span>${c.intro.text[0] ? p(c.intro.text[0]) : ""}${c.contact.email ? `<p><a href="#">${esc(c.contact.email)}</a></p>` : ""}</div></footer>
 </body></html>`;

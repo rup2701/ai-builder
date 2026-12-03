@@ -59,4 +59,19 @@ await test("the tile's look is the runner's look.json, synced: one source for th
   assert.ok(html.includes(`--frame:${v.frame.max}px`) && html.includes(`--section:${v.section.desktop}px`) && html.includes(`--paper:${v.colors.paper}`), "the page's tokens are look.json's values");
 });
 
+await test("the tile draws the brief's direction: Precise sets Inter and Space Grotesk and a confident accent block; Ledger lines figures up", () => {
+  const { brief } = importToCompanyBrief(snap, owner, { vertical: "software studio", brand_color: "#483d8b" });
+  const precise = companyTile({ ...brief, look: { ...brief.look, direction: "Precise" } });
+  assert.equal(precise.tokens.display, "Inter");
+  assert.equal(precise.tokens.labels, "Space Grotesk");
+  assert.ok(precise.html.includes('class="stats block-accent"'), "the stats sit on one accent block");
+  assert.ok(precise.html.includes("family=Space+Grotesk"), "loads Space Grotesk");
+  assert.ok(companyTileChecks(precise.html, { ...brief, look: { ...brief.look, direction: "Precise" } }, precise.tokens).ok);
+  const ledger = companyTile({ ...brief, look: { ...brief.look, direction: "Ledger" } });
+  assert.ok(ledger.html.includes("font-variant-numeric:tabular-nums"));
+  assert.ok(!ledger.html.includes('class="stats block-accent"'), "Ledger keeps the accent sparing");
+  const editorial = companyTile(brief);
+  assert.equal(editorial.tokens.display, "Fraunces");
+});
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
