@@ -113,16 +113,26 @@ export type WorkspaceState = {
   };
 };
 
-/** The company interview after the read, in order. */
-export type CompanyStep = "about" | "serves" | "goal" | "feel" | "changes";
+/** The company interview after the read (company-interviewer.ts). visualConfirm is asked only when Scout proposed a look. */
+export type CompanyStep = "about" | "serves" | "goal" | "tone" | "visual" | "visualConfirm" | "changes" | "review";
 export type CompanyAnswers = {
   vertical?: string;
   serves?: string[];
   visitor_goal?: "email" | "call" | "visit";
   tone?: string;
   brand_color?: string;
+  /** The owner's own words about the look (colors, fonts, icons), when they gave any. */
+  visual?: string;
+  icons?: "line" | "filled" | "photos" | "illustrations" | "type";
+  /** Sites or brands the owner admires. */
+  inspiration?: string[];
+  /** The direction code chose (from their words, or proposed when they had no preference), and why. */
+  direction?: "Editorial" | "Precise" | "Ledger";
+  directionWhy?: string;
   /** What the owner wants done differently from their current site, in their words. */
   changes?: string;
+  /** A part named at the review: after it is answered again, the review comes back. */
+  revisit?: boolean;
 };
 
 /** Progress of a website build, written by the worker and read by the side pane. */

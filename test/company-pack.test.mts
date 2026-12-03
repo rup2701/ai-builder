@@ -283,7 +283,9 @@ await test("company flow: five answers make the brief, with the owner's words ke
     "primary schools, reading teachers and parents",
     "email",
     "calm and warm, our brand color is #483D8B",
+    "classic serif, simple line icons, we like stripe.com",
     "add a light mode",
+    "yes",
   ]);
   const brief = s.site?.brief as unknown as B;
   assert.equal(s.phase, "summary");
@@ -296,7 +298,10 @@ await test("company flow: five answers make the brief, with the owner's words ke
   assert.ok(brief.look.owner_choices.some((c) => c.owner_words === "add a light mode"), "what to do differently is an owner choice, in their words");
   assert.equal(brief.consent.owner_confirmed, true);
   assert.equal(brief.consent.quote, "https://larkfield.example", "the link message is the owner's word");
-  assert.match(last(s), /brief is saved.*What you do: We write reading programmes.*Your customers: primary schools, reading teachers and parents.*invited to email you.*calm and warm.*#483d8b.*add a light mode/s);
+  assert.equal((brief as unknown as { look: { direction: string } }).look.direction, "Editorial", "classic serif points to Editorial");
+  assert.deepEqual((brief as unknown as { onboarding: { inspiration: string[]; icons: string } }).onboarding.inspiration, ["https://stripe.com"]);
+  assert.equal((brief as unknown as { onboarding: { icons: string } }).onboarding.icons, "line");
+  assert.match(last(s), /Saved\. The brief for Larkfield Learning is ready.*Editorial: classic serif headlines in Fraunces.*#483d8b/s);
   const c = await ai.turn(s, "what now?");
   assert.match(last(c.state), /Press Build my site/);
 });
@@ -304,13 +309,16 @@ await test("company flow: five answers make the brief, with the owner's words ke
 await test("company flow: yes takes the suggestion, skip keeps the defaults, and an unclear answer gets one plain line", async () => {
   const ai = makeCompanyInterviewer(read);
   const a = await ai.turn(start(), "larkfield.example");
-  const s = await answerAll(ai, a.state, ["yes", "skip", "yes", "skip", "no"]);
+  const beforeSave = await answerAll(ai, a.state, ["yes", "skip", "yes", "skip", "not really", "sounds good", "no"]);
+  assert.match(last(beforeSave), /Tone and style: professional and approachable \(my default\).*Does this look right\?/s, "the summary comes before saving, and says what is a default");
+  assert.ok(!beforeSave.site?.brief, "nothing saved before the owner says yes to the summary");
+  const s = await answerAll(ai, beforeSave, ["yes"]);
   const brief = s.site?.brief as unknown as B;
   assert.equal(brief.onboarding.vertical, "reading programmes", "yes takes what the site suggested");
   assert.deepEqual(brief.onboarding.serves, []);
   assert.equal(brief.onboarding.visitor_goal, "email", "yes takes the suggested first step");
   assert.equal(brief.onboarding.tone_assumed, true, "no feel given: the default, marked as assumed");
-  assert.match(last(s), /my default; say if you want something else/);
+  assert.match(last(s), /^Saved\./);
   // An answer code cannot read is asked again in one plain line, and nothing moves on.
   const b = await ai.turn(a.state, "yes");
   const unclear = await ai.turn(b.state, "hmm");
@@ -334,7 +342,7 @@ await test("company flow: a missing link, no site, and a private test for admins
   const about = await ai.turn(a.state, "We write reading programmes, a bit like readingeggs.com but for schools");
   assert.equal(about.state.company?.url, "https://larkfield.example");
   assert.equal(about.state.company?.step, "serves");
-  const five = ["yes", "skip", "yes", "skip", "no"];
+  const five = ["yes", "skip", "yes", "skip", "not really", "sounds good", "no", "yes"];
   const notAdmin = await answerAll(ai, (await ai.turn(start(), "larkfield.example, this is a private test")).state, five);
   assert.ok(!(notAdmin.site?.brief as unknown as B).private_test, "only admins may save a private test");
   const adminCtx = { isAdmin: true, userEmail: "rp@example.com" };
@@ -383,6 +391,40 @@ await test("stats in the hero are results with numbers, word for word; services 
   assert.match(t, /Your results: 20\+ Products Shipped/);
   assert.match(t, /Your services, as written under "Our Services"/);
   assert.match(t, /MVP Packages: Packages designed for doers \(2 cards\)/);
+});
+
+await test("no preference about the look: Scout proposes one with a reason, and the owner can name a part to change at the review", async () => {
+  const ai = makeCompanyInterviewer(read);
+  const a = await ai.turn(start(), "larkfield.example");
+  const p = await answerAll(ai, a.state, ["We build software for schools", "skip", "yes", "bold and modern", "not really"]);
+  assert.match(last(p), /Here's what I'd suggest, to match the feel you want \(bold and modern\): Precise: clean, modern headlines in Inter with labels in Space Grotesk/);
+  assert.match(last(p), /Sounds good, or would you change anything\?/);
+  // The owner's own take instead of a yes is read as their visual answer.
+  const own = await ai.turn(p, "actually a classic serif");
+  assert.equal(own.state.company?.answers?.direction, "Editorial");
+  const review = await answerAll(ai, own.state, ["no"]);
+  assert.match(last(review), /Visual design: Editorial/);
+  // Naming a part asks it again, then the review comes back.
+  const again = await ai.turn(review, "change the visual design");
+  assert.equal(again.state.company?.step, "visual");
+  const back = await ai.turn(again.state, "clean and modern, our color #2d6a4f");
+  assert.equal(back.state.company?.step, "review");
+  assert.match(last(back.state), /Visual design: Precise.*#2d6a4f/s);
+  const saved = await ai.turn(back.state, "yes");
+  assert.equal((saved.state.site?.brief as unknown as { look: { direction: string; accent: string } }).look.direction, "Precise");
+});
+
+await test("the direction comes from the owner's visual words, then tone, then what the company does", async () => {
+  const { chooseDirection, iconStyleIn, linksIn } = await import("../src/lib/builder/company-direction");
+  assert.equal(chooseDirection({ visual: "classic serif", tone: "bold", vertical: "software studio" }).direction, "Editorial", "visual words win");
+  assert.equal(chooseDirection({ tone: "confident and direct", vertical: "a learning company" }).direction, "Precise", "then tone");
+  assert.equal(chooseDirection({ vertical: "We do bookkeeping and tax returns for small firms" }).direction, "Ledger", "then what they do");
+  assert.equal(chooseDirection({ vertical: "We build MVPs for founders" }).direction, "Precise");
+  assert.equal(chooseDirection({}).direction, "Editorial", "the default");
+  assert.equal(iconStyleIn("simple line icons please"), "line");
+  assert.equal(iconStyleIn("photos of our team at work"), "photos");
+  assert.equal(iconStyleIn("no icons, just type"), "type");
+  assert.deepEqual(linksIn("we like stripe.com, https://linear.app and mail me at a@b.com"), ["https://stripe.com", "https://linear.app"]);
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
