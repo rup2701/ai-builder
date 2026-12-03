@@ -167,7 +167,7 @@ await test("content first: cards stay with their section, labels stay text, stat
   assert.deepEqual(pk.items?.map((i) => i.name), ["Basic", "Premium"], "the packages stay with their section");
   assert.deepEqual(pk.items?.[0].text, ["Includes:", "A clickable prototype in four weeks."], "a label ending in a colon stays as text in its card");
   assert.ok(c.sections.some((s) => s.heading === "Built with proven frameworks"), "a section after the services is its own section");
-  assert.ok(c.intro.text.includes("20+ Products Shipped") && !c.intro.text.includes("20+"), "a stat stays whole");
+  assert.ok(c.proof.results.includes("20+ Products Shipped") && !c.intro.text.includes("20+") && !c.proof.results.includes("20+"), "a stat stays whole, as a result");
   assert.equal(c.contact.sections[0]?.heading, "Great projects start with a conversation", "a contact page's heading is contact");
   assert.ok(c.sections.some((s) => s.heading === "FAQs" && s.items?.[0]?.name === "How long does it take?"), "a FAQ on the contact page is a section with its questions");
   // Services whose names are tabs the reader cannot keep: their text is kept, in order, under the services heading.
@@ -320,6 +320,24 @@ await test("pack helpers, the side pane card and the worker know the company pac
   assert.ok(items.some((i) => /today's/.test(i)));
   assert.match(companyReadyText(b), /couldn't find these.*testimonials/s);
   assert.doesNotMatch(companyReadyText(b), /\?$/, "no questions to answer first");
+});
+
+await test("stats in the hero are results with numbers, word for word; services written as text count as what you offer; the summary goes page by page", async () => {
+  const { isStat } = await import("../src/lib/builder/import-to-company-brief");
+  const { foundText } = await import("../src/lib/agents/company-interviewer");
+  for (const s of ["20+ Products Shipped", "$8M+ Raised by Founders", "80% Still Operating", "500,000+ Lines of Code Written"]) assert.ok(isStat(s), s);
+  for (const s of ["Build a telehealth platform that handles 100K+ consultations", "2014 was the year we started building products for founders", "Contact Us"]) assert.ok(!isStat(s), s);
+  const home = { url: "https://studio.example/", text: ["## Welcome to", "## Studio Example", "We build first products.", "20+ Products Shipped", "## Our Services", "Our flagship program for founders.", "Week 0-3: Validation"].join("\n") };
+  const pk = { url: "https://studio.example/mvp-packages", text: ["## Packages designed for doers", "### Basic", "A prototype.", "### Pro", "A full release."].join("\n") };
+  const { brief } = importToCompanyBrief({ rootUrl: "https://studio.example/", pages: [home, pk], emails: ["hi@studio.example"], phones: [], socials: [], images: [] }, owner, { vertical: "software studio" });
+  assert.deepEqual(brief.content.proof.results, ["20+ Products Shipped"]);
+  assert.ok(!brief.content.intro.text.includes("20+ Products Shipped"), "moved, not copied");
+  assert.ok(!brief.not_found.includes("what you offer") && !brief.not_found.includes("results with numbers"));
+  assert.ok(!brief.blocks.off.includes("proof"), "the proof block is on");
+  const t = foundText(brief, 2);
+  assert.match(t, /Your results: 20\+ Products Shipped/);
+  assert.match(t, /Your services, as written under "Our Services"/);
+  assert.match(t, /MVP Packages: Packages designed for doers \(2 cards\)/);
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

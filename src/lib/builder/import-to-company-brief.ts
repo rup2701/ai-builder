@@ -249,9 +249,19 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
   // A section is kept when it has words of its own or cards; a card with no words of its own (a plan name alone) is kept too.
   c.sections = c.sections.filter((s) => s.text.length || s.items?.length);
   c.contact.sections = c.contact.sections.filter((s) => s.text.length);
+  // Short stat lines in the hero ("20+ Products Shipped", "$8M+ Raised by Founders", "80% Still Operating") are the company's own
+  // results with numbers: they move, word for word, from the intro to proof.results.
+  const stats = c.intro.text.filter(isStat);
+  if (stats.length) {
+    c.proof.results.push(...stats);
+    c.intro.text = c.intro.text.filter((t) => !isStat(t));
+  }
   fitLimits(c, dropped);
   return { content: c, fixes, dropped: [...dropped], noticed };
 }
+
+/** A short line that leads with a figure and says what it counts: "20+ Products Shipped", "$8M+ Raised", "80% Still Operating". */
+export const isStat = (t: string): boolean => words(t) <= 6 && /^[$€£₹]?\d[\d,.]*\s?(%|\+|[KkMmBb]\+?|x)?\s+[A-Za-z]/.test(t.trim());
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** The pieces of a page title: "AI-Accelerated MVP Development Studio | CreativeGray" gives both sides. */
@@ -408,7 +418,8 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
   miss(c.partners.items.length > 0, "partner logos");
   miss(c.partners.items.some((p) => !p.link), "partner links");
   miss(!c.images.some((i) => i.role === "picture" && !/stock/i.test(i.note ?? "")), "pictures of your own (the site has only stock pictures)");
-  miss(!c.offerings.items.length, "what you offer");
+  // Services written as text under a services heading (no named cards) still count as what you offer.
+  miss(!c.offerings.items.length && !c.sections.some((s) => c.offerings.heading && s.heading === c.offerings.heading), "what you offer");
   miss(!c.team.people.length, "your team");
   if (c.contact.sections.some((s) => /in person|visit/i.test(s.heading)) && !c.contact.address) mapped.noticed.push(`"${c.contact.sections.find((s) => /in person|visit/i.test(s.heading))!.heading}" invites a visit, but the site gives no address.`);
   if (c.careers.heading && !c.careers.roles.length) mapped.dropped.push("the job application form (it sent to the old site's form service): applications now go by email");

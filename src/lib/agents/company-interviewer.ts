@@ -33,14 +33,28 @@ export const colorIn = (text: string): string | null => /#[0-9a-f]{6}\b/i.exec(t
 const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 
-/** What was found, in a few short lines, from the brief code made. Names and counts only. */
+/** A page's address as an owner would say it: "/" is Home, "/mvp-packages" is MVP Packages. */
+const pageName = (from: string) => from === "/" ? "Home" : from.replace(/^\/|\/$/g, "").split("/").pop()!.split("-").map((w) => (/^(mvp|faq|ai|seo)$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");
+
+/** What was found, in a few short lines, from the brief code made. Names and counts only: the owner sees what was understood. */
 export function foundText(b: CompanyBriefT, pages: number): string {
   const c = b.content;
   const lines = [`I read ${pages} page${pages === 1 ? "" : "s"} of ${host(b.site.source_url)}. Here is what I found:`, `- ${c.name}`];
+  if (c.proof.results.length) lines.push(`- Your results: ${list(c.proof.results.slice(0, 4))}`);
   if (c.offerings.items.length) lines.push(`- What you offer: ${list(c.offerings.items.map((i) => i.name))}`);
+  else if (c.offerings.heading && c.sections.some((s) => s.heading === c.offerings.heading)) lines.push(`- Your services, as written under "${c.offerings.heading}"`);
   if (c.team.people.length) lines.push(`- Your team: ${list(c.team.people.map((p) => p.name))}`);
   if (c.partners.items.length) lines.push(`- Partners: ${list(c.partners.items.map((p) => p.name))}`);
-  if (c.sections.length) lines.push(`- ${c.sections.length} more section${c.sections.length === 1 ? "" : "s"} about your work`);
+  // Each page with what it holds, so the owner sees every page was read: "MVP Packages: Packages designed for doers. (3 cards), ...".
+  const byPage = new Map<string, CompanyBriefT["content"]["sections"]>();
+  for (const s of c.sections) byPage.set(s.from ?? "/", [...(byPage.get(s.from ?? "/") ?? []), s]);
+  if (byPage.size) {
+    lines.push(`- ${c.sections.length} section${c.sections.length === 1 ? "" : "s"} about your work, page by page:`);
+    for (const [from, ss] of byPage) {
+      const shown = ss.slice(0, 3).map((s) => `${s.heading.length > 48 ? `${s.heading.slice(0, 45).trimEnd()}…` : s.heading}${s.items?.length ? ` (${s.items.length} card${s.items.length === 1 ? "" : "s"})` : ""}`);
+      lines.push(`  - ${pageName(from)}: ${shown.join("; ")}${ss.length > 3 ? ` and ${ss.length - 3} more` : ""}`);
+    }
+  }
   const reach = [c.contact.email ? "your email" : "", c.contact.phone ? "your phone number" : "", c.contact.hours.length ? "your opening hours" : "", c.careers.text.length ? "a note for people who want to join you" : ""].filter(Boolean);
   if (reach.length) lines.push(`- ${list(reach).replace(/^./, (x) => x.toUpperCase())}`);
   if (b.not_found.length) lines.push("", `Not on your site, so I'll leave it out (you can add it later): ${list(b.not_found)}.`);
