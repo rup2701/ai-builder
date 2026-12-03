@@ -759,7 +759,7 @@ export default function BuilderWorkspace({ projectId, initial, homeHref, title, 
         ))}
       </div>
 
-      <div className={`grid min-h-0 flex-1 gap-3 px-3 pb-3 ${expanded ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]" : "lg:grid-cols-[minmax(0,1fr)_minmax(340px,430px)]"}`}>
+      <div className={`grid min-h-0 flex-1 gap-3 px-3 pb-3 ${expanded ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]" : "lg:grid-cols-[minmax(340px,430px)_minmax(0,1fr)]"}`}>
         {site ? (
           <SitePane st={st} projectId={projectId} busy={busy} visible={pane === "preview"} onBuild={startBuild} starting={starting} admin={admin} />
         ) : (
@@ -835,8 +835,8 @@ export default function BuilderWorkspace({ projectId, initial, homeHref, title, 
           </>
         )}
 
-        {/* Chat */}
-        <section aria-label="Chat" className={`${pane === "chat" ? "flex" : "hidden"} min-h-0 flex-col overflow-hidden rounded-3xl border border-foreground/10 bg-white lg:flex`}>
+        {/* Chat: first on wide screens (Scout on the left, the preview on the right); one pane at a time on phones. */}
+        <section aria-label="Chat" className={`${pane === "chat" ? "flex" : "hidden"} min-h-0 flex-col lg:order-first overflow-hidden rounded-3xl border border-foreground/10 bg-white lg:flex`}>
           <div className="hidden items-center justify-between border-b border-foreground/10 px-4 py-2 lg:flex">
             <p className="text-sm text-foreground/72">Chat with {AGENT_NAME}</p>
             <button
