@@ -1,7 +1,7 @@
 import { importToCompanyBrief, type Consent } from "@/lib/builder/import-to-company-brief";
 import type { ReadCompanyWebsite } from "@/lib/builder/read-website";
 import { validateCompanyBrief, type CompanyBriefT } from "@/lib/builder/company-brief";
-import { chooseDirection, describeDirection, iconStyleIn, linksIn, DEFAULT_DIRECTION } from "@/lib/builder/company-direction";
+import { chooseDirection, describeDirection, directionForFont, fontsIn, iconStyleIn, linksIn, DEFAULT_DIRECTION } from "@/lib/builder/company-direction";
 import { describeBrand, type SiteBrand } from "@/lib/builder/site-brand";
 import { pushMsg } from "@/lib/workspace/state";
 import type { CompanyAnswers, CompanyStep, WorkspaceState } from "@/lib/workspace/types";
@@ -193,6 +193,62 @@ function readVisual(text: string, a: CompanyAnswers): Partial<CompanyAnswers> {
   };
 }
 
+/**
+ * Fonts the owner named win over everything else read from the same answer: they become the fonts on top of the direction, and
+ * the headline font sets the direction (a serif is Editorial, anything else Precise). A font outside the library is replaced by
+ * the nearest, and the note says so in What I understood.
+ */
+function withNamedFonts(text: string, set: Partial<CompanyAnswers>): Partial<CompanyAnswers> {
+  const named = fontsIn(text);
+  if (!Object.keys(named.fonts).length) return set;
+  const fonts = { ...(set.fonts ?? {}), ...named.fonts };
+  const head = fonts.display ?? fonts.headings;
+  return {
+    ...set, fonts,
+    ...(head ? { direction: directionForFont(head), directionWhy: "from the fonts you named" } : {}),
+    ...(named.notes.length ? { fontNotes: named.notes } : { fontNotes: undefined }),
+  };
+}
+
+/**
+ * A look change after the brief is saved and before the build: fonts by name, a color code, an icon style, or the style in
+ * words that point to a direction. Applied to the saved brief as the owner's change (look.fonts, look.accent, look.direction,
+ * an owner choice in their words) and checked; null when the message asks no look change code can read.
+ */
+export function lookChange(saved: Record<string, unknown>, text: string, prior: CompanyAnswers): { brief: CompanyBriefT; answers: CompanyAnswers } | null {
+  const v0 = validateCompanyBrief(saved);
+  if (!v0.ok) return null;
+  const brief = v0.brief;
+  const named = fontsIn(text);
+  const color = colorIn(text);
+  const icons = iconStyleIn(text);
+  const words = /\b(serif|classic|editorial|magazine|elegant|sans|modern|clean|minimal|technical|geometric|bold|numbers|figures|tabular)\b/i.test(text) ? chooseDirection({ visual: text }) : null;
+  if (!Object.keys(named.fonts).length && !color && !icons && !words) return null;
+  // Start from what the brief holds now, then apply the change.
+  const start: CompanyAnswers = {
+    ...prior, direction: brief.look.direction, brand_color: brief.look.accent ?? prior.brand_color, icons: brief.onboarding.icons ?? prior.icons,
+    fonts: { ...(brief.look.fonts ?? {}) }, fontNotes: undefined,
+  };
+  let next: CompanyAnswers = { ...start, ...(color ? { brand_color: color } : {}), ...(icons ? { icons } : {}) };
+  // Style words change the direction, and drop the old fonts unless they named one: "more classic" means the serif.
+  if (words && !Object.keys(named.fonts).length) next = { ...next, direction: words.direction, fonts: words.direction !== start.direction ? {} : next.fonts };
+  next = { ...next, ...withNamedFonts(text, next) };
+  const fonts = Object.fromEntries(Object.entries(next.fonts ?? {}).filter(([, f]) => f)) as NonNullable<CompanyBriefT["look"]["fonts"]>;
+  const updated = {
+    ...brief,
+    onboarding: { ...brief.onboarding, ...(next.icons ? { icons: next.icons } : {}), ...(color ? { brand_color: color } : {}) },
+    look: {
+      ...brief.look,
+      direction: next.direction ?? brief.look.direction,
+      accent: next.brand_color ?? brief.look.accent,
+      fonts: Object.keys(fonts).length ? fonts : undefined,
+      owner_choices: [...brief.look.owner_choices, { part: "look changed after the summary", value: lookLine(next), owner_words: text.slice(0, 400) }],
+    },
+  };
+  const v = validateCompanyBrief(updated);
+  return v.ok ? { brief: v.brief, answers: next } : null;
+}
+
 /** Code reads the answer to a step: what to keep, or one plain line asking again. */
 export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: CompanyAnswers = {}): { ok: true; set: Partial<CompanyAnswers>; propose?: boolean } | { ok: false; again: string } {
   const text = raw.trim();
@@ -229,7 +285,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
       if (f.brand && (takesSuggestion(text) || /\b(keep|same|as (it )?is|stay)\b/i.test(text))) {
         const kept = keepSiteLook(f.brand, a);
         const extra = readVisual(text, { ...a, ...kept });
-        return { ok: true, set: { ...kept, visual: text.slice(0, 400), ...(extra.brand_color ? { brand_color: extra.brand_color } : {}), ...(extra.inspiration ? { inspiration: extra.inspiration } : {}), ...(iconStyleIn(text) ? { icons: iconStyleIn(text)! } : {}) } };
+        return { ok: true, set: withNamedFonts(text, { ...kept, visual: text.slice(0, 400), ...(extra.brand_color ? { brand_color: extra.brand_color } : {}), ...(extra.inspiration ? { inspiration: extra.inspiration } : {}), ...(iconStyleIn(text) ? { icons: iconStyleIn(text)! } : {}) }) };
       }
       // No preference, with a site that has a look: propose keeping it.
       if (f.brand && NO_PREFERENCE.test(text)) return { ok: true, set: keepSiteLook(f.brand, a), propose: true };
@@ -238,12 +294,12 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
         const chosen = chooseDirection({ tone: a.tone, vertical: a.vertical });
         return { ok: true, set: { direction: chosen.direction, directionWhy: chosen.why, icons: a.icons ?? "line" }, propose: true };
       }
-      return { ok: true, set: readVisual(text, a) };
+      return { ok: true, set: withNamedFonts(text, readVisual(text, a)) };
     }
     case "visualConfirm": {
       if (takesSuggestion(text)) return { ok: true, set: {} };
       // Anything else is the owner's own take on the look: read it like an answer to the visual question.
-      return { ok: true, set: readVisual(text, a) };
+      return { ok: true, set: withNamedFonts(text, readVisual(text, a)) };
     }
     case "changes": {
       if (SKIP.test(text)) return { ok: true, set: {} };
@@ -274,7 +330,7 @@ export function understoodFrom(step: CompanyStep, text: string, set: Partial<Com
       return set.brand_color ? `${set.tone ? `Tone: ${set.tone}. ` : ""}Brand color: ${set.brand_color}, the one accent.` : null;
     case "visual":
     case "visualConfirm":
-      return `Look: ${lookLine(a)}.${a.inspiration?.length ? ` Sites you admire, for cues only: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "")))}.` : ""}`;
+      return `Look: ${lookLine(a)}.${a.fontNotes?.length ? ` ${a.fontNotes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ")}.` : ""}${a.inspiration?.length ? ` Sites you admire, for cues only: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "")))}.` : ""}`;
     default:
       return null;
   }
@@ -303,9 +359,17 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       const none = { model: "company-reader", inputTokens: 0, outputTokens: 0, costUsd: 0 };
 
       if (prev.site?.brief) {
-        bot(prev.site.build
-          ? "Your site is built. To change something, use the change box next to the chat."
-          : "Your brief is saved. Press Build my site when you're ready. To use a different website, start a new project.");
+        if (prev.site.build) { bot("Your site is built. To change something, use the change box next to the chat."); return { state: s, usage: none }; }
+        // Saved, not built yet: a change to the look (fonts, a color, icons, or the style in words) goes straight into the brief.
+        const changed = lookChange(prev.site.brief, text, prev.company?.answers ?? {});
+        if (changed) {
+          s = { ...s, site: { ...prev.site, brief: changed.brief as unknown as Record<string, unknown> }, ...(prev.company ? { company: { ...prev.company, answers: changed.answers } } : {}) };
+          const said = `Look: ${lookLine(changed.answers)}.${changed.answers.fontNotes?.length ? ` ${changed.answers.fontNotes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ")}.` : ""}`;
+          const q = "Your brief is updated. Anything else about the look? Otherwise press Build my site when you're ready.";
+          s = pushMsg(s, { kind: "bot", text: `${said}\n\n${q}`, understood: said, question: q });
+          return { state: s, usage: none };
+        }
+        bot("Your brief is saved. Until you build, I can still change the look: name fonts, a color code, an icon style, or describe the style. Press Build my site when you're ready. To use a different website, start a new project.");
         return { state: s, usage: none };
       }
 

@@ -128,6 +128,8 @@ export type CompanyAnswers = {
   inspiration?: string[];
   /** Fonts on top of the direction, kept from the current site (or asked for). */
   fonts?: { display?: string; headings?: string; labels?: string; body?: string };
+  /** Fonts named outside the library, and the library font used instead, said back to the owner. */
+  fontNotes?: string[];
   /** The look was kept from the company's current site; true when that site was dark (the new site is light for now). */
   keptSiteLook?: boolean;
   siteWasDark?: boolean;
