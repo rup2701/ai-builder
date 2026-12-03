@@ -208,7 +208,43 @@ export function mapPages(pages: Page[], extra: { name?: string; email?: string; 
   c.careers.apply_email = c.careers.heading ? c.contact.email : null;
   c.sections = c.sections.filter((s) => s.text.length);
   c.contact.sections = c.contact.sections.filter((s) => s.text.length);
+  fitLimits(c, dropped);
   return { content: c, fixes, dropped: [...dropped], noticed };
+}
+
+/** The most of each part a company brief holds (company-brief.ts). A big site can give more; the rest is listed as dropped, never cut silently. */
+export const LIMITS = { pages: 20, pageChars: 50_000, paragraphChars: 4000, sections: 30, paragraphs: 30, items: 40, people: 40, groupPeople: 60, groups: 20, contactSections: 10, hours: 14, socials: 10, roles: 40 } as const;
+
+/**
+ * Keeps each part of the content within the brief's limits, in the site's own order, and says in `dropped` what was left out
+ * (by heading or name, so the owner can ask for it back). Without this, one long page made the whole brief fail.
+ */
+export function fitLimits(c: CompanyContentT, dropped: Set<string>): void {
+  const keep = <T>(list: T[], max: number, what: string, name: (x: T) => string | null | undefined): T[] => {
+    if (list.length <= max) return list;
+    const rest = list.slice(max).map(name).filter((n): n is string => Boolean(n));
+    const shown = rest.slice(0, 6).map((n) => `"${n.slice(0, 60)}"`).join(", ");
+    dropped.add(`${list.length - max} more ${what} than a site page holds${shown ? `: ${shown}${rest.length > 6 ? " and others" : ""}` : ""}`);
+    return list.slice(0, max);
+  };
+  const paras = (text: string[], where: string) => {
+    const long = text.filter((p) => p.length > LIMITS.paragraphChars);
+    if (long.length) dropped.add(`${long.length} very long ${long.length === 1 ? "paragraph" : "paragraphs"} in ${where} (over ${LIMITS.paragraphChars} characters), starting "${long[0].slice(0, 60)}"`);
+    return keep(text.filter((p) => p.length <= LIMITS.paragraphChars), LIMITS.paragraphs, `paragraphs in ${where}`, (p) => p);
+  };
+  const person = (p: CompanyContentT["team"]["people"][number]) => ({ ...p, bio: paras(p.bio, p.name) });
+
+  c.intro.text = paras(c.intro.text, "the introduction");
+  c.sections = keep(c.sections, LIMITS.sections, "sections", (s) => s.heading).map((s) => ({ ...s, text: paras(s.text, `"${s.heading}"`) }));
+  c.offerings.items = keep(c.offerings.items, LIMITS.items, "services", (i) => i.name).map((i) => ({ ...i, text: paras(i.text, i.name) }));
+  c.partners.items = keep(c.partners.items, LIMITS.items, "partners", (i) => i.name).map((i) => ({ ...i, text: paras(i.text, i.name) }));
+  c.team.people = keep(c.team.people, LIMITS.people, "people", (p) => p.name).map(person);
+  if (c.team.groups) c.team.groups = keep(c.team.groups, LIMITS.groups, "team groups", (g) => g.heading).map((g) => ({ ...g, people: keep(g.people, LIMITS.groupPeople, `people in ${g.heading}`, (p) => p.name).map(person) }));
+  c.careers.text = paras(c.careers.text, "careers");
+  c.careers.roles = keep(c.careers.roles, LIMITS.roles, "job roles", (r) => r);
+  c.contact.sections = keep(c.contact.sections, LIMITS.contactSections, "contact blocks", (s) => s.heading).map((s) => ({ ...s, text: paras(s.text, `"${s.heading}"`) }));
+  c.contact.hours = keep(c.contact.hours, LIMITS.hours, "opening-hours lines", (h) => h);
+  c.contact.socials = keep(c.contact.socials, LIMITS.socials, "social links", (s) => s.network);
 }
 
 /** Image addresses from the reader: kept for the record, never used until the owner says so (use: false). */
@@ -250,7 +286,13 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
   const isTest = "privateTest" in consent && consent.privateTest === true && !!consent.by;
   const isOwner = "ownerConfirmed" in consent && consent.ownerConfirmed === true && !!consent.confirmedBy;
   if (!isTest && !isOwner) throw new Error("The owner has not confirmed that this site can be used.");
-  const pages = snap.pages.map((p) => ({ url: p.url, text: p.text }));
+  // The brief keeps at most 20 pages of at most 50,000 characters as the source record. The words are taken from that same text,
+  // so the company check can always find every sentence in the source; what did not fit is listed as dropped.
+  const pages = snap.pages.slice(0, LIMITS.pages).map((p) => ({ url: p.url, text: p.text.slice(0, LIMITS.pageChars) }));
+  const cut = [
+    ...snap.pages.slice(LIMITS.pages).map((p) => `the page ${p.url} (the brief holds ${LIMITS.pages} pages)`),
+    ...snap.pages.slice(0, LIMITS.pages).filter((p) => p.text.length > LIMITS.pageChars).map((p) => `the end of the page ${p.url} (over ${LIMITS.pageChars} characters)`),
+  ];
   const mapped = mapPages(pages, {
     name: result?.name, email: snap.emails[0] ?? result?.email, phone: snap.phones[0] ?? result?.phone, address: result?.address,
     socials: snap.socials.filter((s) => /^https:\/\//.test(s.url)).map((s) => ({ network: s.network, url: s.url })),
@@ -302,7 +344,7 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
     content: c,
     source: { pages },
     fixes: mapped.fixes,
-    dropped: [...new Set(mapped.dropped)],
+    dropped: [...new Set([...mapped.dropped, ...cut])],
     not_found: notFound,
     noticed: mapped.noticed,
   };

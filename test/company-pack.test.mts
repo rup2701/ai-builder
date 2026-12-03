@@ -114,6 +114,22 @@ await test("only the listed mechanical fixes are made, and furniture is listed a
   for (const d of ["the \"Contact Us\" button", "the \"Show More\" toggle", "the Powered by line", "cookie notice", "the \"Accept\" button"]) assert.ok(dropped.includes(d), d);
 });
 
+await test("a big site fits the brief: the first 30 sections are kept in order, the rest are listed as dropped", () => {
+  // A long page (a blog or a news list) with 45 headed blocks used to make the whole brief fail at content.sections.
+  const long = { url: "https://larkfield.example/what-we-do", text: Array.from({ length: 45 }, (_, i) => `## Story ${i + 1}\nThis is what happened in story number ${i + 1}.`).join("\n") };
+  const many = { ...snap, pages: [...pages, long, ...Array.from({ length: 22 }, (_, i) => ({ url: `https://larkfield.example/p${i}`, text: "A small page." }))] };
+  const { brief } = importToCompanyBrief(many, owner, { vertical: "education services" });
+  assert.ok(validateCompanyBrief(brief).ok, "the brief is valid");
+  assert.equal(brief.content.sections.length, 30);
+  assert.equal(brief.content.sections[0].heading, pages.some((p) => /Why we do it/.test(p.text)) ? "Why we do it!" : "Story 1", "the site's own order");
+  assert.ok(brief.dropped.some((d) => /more sections than a site page holds: "Story/.test(d)), "the left-out sections are named");
+  assert.equal(brief.source.pages.length, 20, "the source record holds 20 pages");
+  assert.ok(brief.dropped.some((d) => /the page https:\/\/larkfield\.example\/p\d+ \(the brief holds 20 pages\)/.test(d)), "pages past 20 are listed");
+  // Every kept section is still word for word in the source the check reads.
+  const source = brief.source.pages.map((p) => p.text).join("\n");
+  for (const s of brief.content.sections) for (const t of s.text) assert.ok(source.includes(t), t);
+});
+
 await test("the brief: owner confirmed, every word from the source, proof off, the brand color as an owner choice", () => {
   const { brief, notFound } = importToCompanyBrief(snap, owner, { vertical: "education services", brand_color: "#483d8b", team_label: "Founders" });
   assert.ok(validateCompanyBrief(brief).ok);
