@@ -503,4 +503,34 @@ await test("the welcome uses the company's name from the first message, and neve
   assert.equal(companyNameIn("my company, creativegray.co"), null, "a link is not a name");
 });
 
+await test("fonts the owner names win: in the visual answer, after a proposal, and after the summary until the build", async () => {
+  const { fontsIn } = await import("../src/lib/builder/company-direction");
+  // RP's words: "i prefer Manrope and Inter", then after saving "I actually wanted Manrope as the heading font and not Fraunces".
+  assert.deepEqual(fontsIn("i prefer Manrope and Inter").fonts, { display: "Manrope", headings: "Manrope", body: "Inter" });
+  assert.deepEqual(fontsIn("Inter for body and Manrope for headlines").fonts, { body: "Inter", display: "Manrope", headings: "Manrope" });
+  assert.deepEqual(fontsIn("I actually wanted Manrope as the heading font and not Fraunces").fonts, { display: "Manrope", headings: "Manrope" }, "a font turned down is not used");
+  assert.deepEqual(fontsIn("Inter Tight and Inter").fonts, { display: "Inter Tight", headings: "Inter Tight", body: "Inter" }, "Inter Tight is not read as Inter");
+  assert.deepEqual(fontsIn("something like Poppins").notes, ["Poppins isn't in our font library; I'll use Manrope, the closest"]);
+  assert.deepEqual(fontsIn("classic serif").fonts, {});
+
+  const ai = makeCompanyInterviewer(read);
+  const a = await ai.turn(start(), "larkfield.example");
+  // Expert but approachable alone would point to Editorial (serif); the fonts named win.
+  const v = await answerAll(ai, a.state, ["yes", "skip", "yes", "Expert but approachable", "i prefer Manrope and Inter"]);
+  assert.match(last(v), /Look: Precise: Manrope headlines with Inter text/);
+  const saved = await answerAll(ai, v, ["no", "yes"]);
+  assert.deepEqual((saved.site?.brief as unknown as { look: { fonts: object } }).look.fonts, { display: "Manrope", headings: "Manrope", body: "Inter" });
+  // After the summary and before the build, a look change goes into the brief instead of "Your brief is saved".
+  const after = await ai.turn(saved, "actually use Fraunces for headlines and #2d6a4f");
+  const b = after.state.site?.brief as unknown as { look: { direction: string; accent: string; fonts: { display: string; body: string }; owner_choices: { part: string; owner_words: string }[] } };
+  assert.equal(b.look.direction, "Editorial");
+  assert.equal(b.look.fonts.display, "Fraunces");
+  assert.equal(b.look.fonts.body, "Inter", "the body font stays");
+  assert.equal(b.look.accent, "#2d6a4f");
+  assert.ok(b.look.owner_choices.some((c) => c.part === "look changed after the summary" && c.owner_words === "actually use Fraunces for headlines and #2d6a4f"));
+  assert.match(last(after.state), /^Look: Editorial: Fraunces headlines with Inter text, your color #2d6a4f.*Your brief is updated/s);
+  // Anything that is not a look change gets a pointer, not a dead end.
+  assert.match(last((await ai.turn(saved, "what happens now?")).state), /Until you build, I can still change the look/);
+});
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
