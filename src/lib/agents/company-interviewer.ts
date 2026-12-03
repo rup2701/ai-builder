@@ -13,8 +13,10 @@ import { ownerSaidYes, saidPrivateTest } from "./local-interviewer";
  */
 
 export const COMPANY_OPENER =
-  "Hi! I'll help you rebuild your company's website.\n\nWhat is the link to your current website? I'll read it and keep your own words. You'll see what I found before anything is built.";
-export const COMPANY_ASK_LINK = "Please paste the link to your company's website (for example https://yourcompany.com). I'll read it and show you what I found.";
+  "Hi! I'll help you make a new website for your company.\n\nDo you have an existing site that can be used for content? If so, paste its link. I'll read it and keep your own words, and you'll see what I found before anything is built.";
+export const COMPANY_ASK_LINK = "Do you have an existing site that can be used for content? If so, please paste its link (for example https://yourcompany.com). I'll read it and show you what I found.";
+/** No site yet: the company pack builds from an existing site for now, so say so plainly instead of asking for a link again. */
+export const COMPANY_NO_SITE = "Thanks. For now I make company websites from an existing site's content, so I need a site to read. Starting without one is coming soon. If you have a page anywhere (an old site, or a page on another platform), paste its link and I'll use that.";
 const MAX_READS = 3;
 const NO = /\b(no|not|nope|never|don'?t|isn'?t|cannot|can'?t)\b/i;
 
@@ -100,7 +102,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       }
 
       const read0 = prev.company?.snap ? prev.company : null;
-      if (!read0) { bot(COMPANY_ASK_LINK); return { state: s, usage: none }; }
+      if (!read0) { bot(NO.test(text) ? COMPANY_NO_SITE : COMPANY_ASK_LINK); return { state: s, usage: none }; }
 
       let consent: Consent | null = null;
       if (ctx?.isAdmin && saidPrivateTest(text, text)) consent = { privateTest: true, by: ctx.userEmail || "builder admin" };

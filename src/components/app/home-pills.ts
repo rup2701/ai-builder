@@ -7,7 +7,7 @@
  * same two things. A typed idea with no card clicked uses the pill's default card.
  */
 export type Pill = "site" | "store" | "mobile" | "saas";
-export type SitePackParam = "showcase" | "local";
+export type SitePackParam = "showcase" | "local" | "company";
 
 export type PillGroup = {
   /** Shown above the cards. The Website and Online store pills have one group with no heading. */
@@ -17,6 +17,7 @@ export type PillGroup = {
 
 const WAITLIST_LINE = "A launch page with a dashboard to read your sign-ups.";
 const SHOWCASE_LINE = "A launch page with your pricing and a button to your own payment link.";
+const COMPANY_LINE = "Add your company's name. Have a site already? We can use it for content.";
 
 export const PILL_GROUPS: Record<Pill, PillGroup[]> = {
   site: [
@@ -24,6 +25,7 @@ export const PILL_GROUPS: Record<Pill, PillGroup[]> = {
       items: [
         { id: "website-mvp", line: WAITLIST_LINE },
         { id: "website-saas" },
+        { id: "website-company", line: COMPANY_LINE },
         { id: "website-restaurant" },
         { id: "website-portfolio" },
         { id: "website-resume" },
@@ -45,7 +47,7 @@ export const PILL_GROUPS: Record<Pill, PillGroup[]> = {
 export const DEFAULT_TEMPLATE: Partial<Record<Pill, string>> = { mobile: "website-mvp", saas: "website-saas" };
 
 /** Cards that open a pack other than the waitlist one (sent to /new as pack=...). */
-export const TEMPLATE_PACK: Record<string, SitePackParam> = { "website-saas": "showcase", "website-restaurant": "local" };
+export const TEMPLATE_PACK: Record<string, SitePackParam> = { "website-saas": "showcase", "website-restaurant": "local", "website-company": "company" };
 
 /** What Home sends to /new for a pill and the clicked card (or none). */
 export function handoff(pill: Pill, template: string | null): { kind: "site" | "store"; pack?: SitePackParam } {

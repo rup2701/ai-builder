@@ -14,6 +14,11 @@ assert.deepEqual(handoff("saas", null), handoff("saas", DEFAULT_TEMPLATE.saas!))
 assert.deepEqual(handoff("mobile", "website-saas"), { kind: "site", pack: "showcase" });
 assert.deepEqual(handoff("saas", "website-mvp"), { kind: "site" });
 assert.deepEqual(handoff("site", "website-restaurant"), { kind: "site", pack: "local" });
+// The company card opens the company pack, sits under Website, and is Coming soon until ENABLE_COMPANY_PACK turns it on.
+assert.deepEqual(handoff("site", "website-company"), { kind: "site", pack: "company" });
+assert.ok(PILL_GROUPS.site[0].items.some((i) => i.id === "website-company"), "Website lists the company card");
+assert.ok(TEMPLATES_BY_ID["website-company"].soon, "company card is Coming soon by default");
+assert.ok(TEMPLATES_BY_ID["website-company"].text.includes("___"), "the blank asks for the company name");
 
 // Every listed card exists, and the shared cards are the same object under every pill (listed, not copied).
 for (const [pill, groups] of Object.entries(PILL_GROUPS))
