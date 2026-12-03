@@ -31,7 +31,11 @@ export const CompanyOnboarding = z.object({
 export type CompanyOnboardingT = z.infer<typeof CompanyOnboarding>;
 
 const Item = z.object({ name: z.string().trim().min(1).max(120), text: paras });
-const Section = z.object({ heading: z.string().trim().min(1).max(160), text: paras, from: z.string().max(200).optional() });
+/**
+ * A section of the site, kept whole: its heading, its own paragraphs, and the cards inside it (a heading one level down on the
+ * source page, such as a package, a step or a case study), each with its own words. `from` is the page it came from.
+ */
+const Section = z.object({ heading: z.string().trim().min(1).max(160), text: paras, items: z.array(Item).max(40).optional(), from: z.string().max(200).optional() });
 /** A photo is a path in the site's public folder, from content.images (the owner's own image). */
 const PhotoPath = z.string().regex(/^\/[\w./-]+\.(jpe?g|png|webp|svg)$/i).max(200);
 /** Where an image came from: a web address, or a file the owner gave us ("owner file: <name>"). */
@@ -47,7 +51,7 @@ export const CompanyContent = z.object({
   legal_name: z.string().trim().min(1).max(160).nullable(),
   intro: z.object({ kicker: z.string().max(120).nullable(), heading: z.string().max(160).nullable(), text: paras }),
   offerings: z.object({ heading: z.string().max(160).nullable(), items: z.array(Item).max(40) }),
-  sections: z.array(Section).max(30),
+  sections: z.array(Section).max(60),
   team: z.object({
     heading: z.string().max(160).nullable(),
     label: z.string().max(30).nullable(),

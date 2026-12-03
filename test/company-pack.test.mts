@@ -132,13 +132,15 @@ await test("the name is the candidate that matches the site address; a hero that
   assert.equal(mapPages(pages).content.name, "Larkfield Learning");
 });
 
-await test("a big site fits the brief: the first 30 sections are kept in order, the rest are listed as dropped", () => {
-  // A long page (a blog or a news list) with 45 headed blocks used to make the whole brief fail at content.sections.
-  const long = { url: "https://larkfield.example/what-we-do", text: Array.from({ length: 45 }, (_, i) => `## Story ${i + 1}\nThis is what happened in story number ${i + 1}.`).join("\n") };
-  const many = { ...snap, pages: [...pages, long, ...Array.from({ length: 22 }, (_, i) => ({ url: `https://larkfield.example/p${i}`, text: "A small page." }))] };
+await test("a big site fits the brief: every page keeps its share of 60 sections, in order, and the rest are listed as dropped", () => {
+  // A long page (a blog or a news list) with 75 headed blocks used to make the whole brief fail at content.sections.
+  const long = { url: "https://larkfield.example/what-we-do", text: Array.from({ length: 75 }, (_, i) => `## Story ${i + 1}\nThis is what happened in story number ${i + 1}.`).join("\n") };
+  const about = { url: "https://larkfield.example/about", text: "## How we started\nWe started in a spare room in 2015." };
+  const many = { ...snap, pages: [...pages, long, about, ...Array.from({ length: 22 }, (_, i) => ({ url: `https://larkfield.example/p${i}`, text: "A small page." }))] };
   const { brief } = importToCompanyBrief(many, owner, { vertical: "education services" });
   assert.ok(validateCompanyBrief(brief).ok, "the brief is valid");
-  assert.equal(brief.content.sections.length, 30);
+  assert.equal(brief.content.sections.length, 60);
+  assert.ok(brief.content.sections.some((s) => s.heading === "How we started"), "a small page is not crowded out by a long one");
   assert.equal(brief.content.sections[0].heading, pages.some((p) => /Why we do it/.test(p.text)) ? "Why we do it!" : "Story 1", "the site's own order");
   assert.ok(brief.dropped.some((d) => /more sections than a site page holds: "Story/.test(d)), "the left-out sections are named");
   assert.equal(brief.source.pages.length, 20, "the source record holds 20 pages");
@@ -146,6 +148,31 @@ await test("a big site fits the brief: the first 30 sections are kept in order, 
   // Every kept section is still word for word in the source the check reads.
   const source = brief.source.pages.map((p) => p.text).join("\n");
   for (const s of brief.content.sections) for (const t of s.text) assert.ok(source.includes(t), t);
+});
+
+await test("content first: cards stay with their section, labels stay text, stats stay whole, a contact page is contact", () => {
+  const home = { url: "https://studio.example/", text: [
+    "## We build first products for founders", "We take on two products a year.",
+    "20+ Products Shipped", "20+", "Products Shipped",
+    "## Packages designed for doers", "Pick the one that fits.",
+    "### Basic", "Includes:", "A clickable prototype in four weeks.",
+    "### Premium", "A first release in eight weeks.",
+    "## Our Services", "### MVP Development", "From idea to first release.", "### Design and Research", "What to build, and why.",
+    "## Built with proven frameworks", "We use what lasts.",
+  ].join("\n") };
+  const contact = { url: "https://studio.example/contact-us", text: ["## Great projects start with a conversation", "Tell us what you are building.", "## FAQs", "### How long does it take?", "Most projects take twelve weeks."].join("\n") };
+  const { content: c } = mapPages([home, contact]);
+  assert.deepEqual(c.offerings.items.map((i) => i.name), ["MVP Development", "Design and Research"], "the services are the cards under Our Services, nothing after");
+  const pk = c.sections.find((s) => s.heading === "Packages designed for doers")!;
+  assert.deepEqual(pk.items?.map((i) => i.name), ["Basic", "Premium"], "the packages stay with their section");
+  assert.deepEqual(pk.items?.[0].text, ["Includes:", "A clickable prototype in four weeks."], "a label ending in a colon stays as text in its card");
+  assert.ok(c.sections.some((s) => s.heading === "Built with proven frameworks"), "a section after the services is its own section");
+  assert.ok(c.intro.text.includes("20+ Products Shipped") && !c.intro.text.includes("20+"), "a stat stays whole");
+  assert.equal(c.contact.sections[0]?.heading, "Great projects start with a conversation", "a contact page's heading is contact");
+  assert.ok(c.sections.some((s) => s.heading === "FAQs" && s.items?.[0]?.name === "How long does it take?"), "a FAQ on the contact page is a section with its questions");
+  // A page that uses one heading level for everything reads as before.
+  const flat = mapPages([{ url: "https://flat.example/", text: "## Flat Co\nWe make things.\n## Our Services\n## Repairs\nWe fix things.\n## Painting\nWe paint things." }]).content;
+  assert.deepEqual(flat.offerings.items.map((i) => i.name), ["Repairs", "Painting"]);
 });
 
 await test("the brief: owner confirmed, every word from the source, proof off, the brand color as an owner choice", () => {
