@@ -2,6 +2,7 @@ import { importToCompanyBrief, type Consent } from "@/lib/builder/import-to-comp
 import type { ReadCompanyWebsite } from "@/lib/builder/read-website";
 import { validateCompanyBrief, type CompanyBriefT } from "@/lib/builder/company-brief";
 import { chooseDirection, describeDirection, iconStyleIn, linksIn, DEFAULT_DIRECTION } from "@/lib/builder/company-direction";
+import { describeBrand, type SiteBrand } from "@/lib/builder/site-brand";
 import { pushMsg } from "@/lib/workspace/state";
 import type { CompanyAnswers, CompanyStep, WorkspaceState } from "@/lib/workspace/types";
 import type { Interviewer } from "./interviewer";
@@ -85,7 +86,23 @@ const FILLER = /^(h+m+|u+m+|uh+|maybe( later)?|later|idk|dunno|what\??|why\??|\?
 const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 const unquote = (t: string) => t.trim().replace(/^["'“‘]+|["'”’]+$/g, "").replace(/[\s.]+$/, "").trim();
 
-type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null };
+type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; brand?: SiteBrand | null };
+const SERIF_FONTS = ["Fraunces", "Newsreader", "Source Serif 4"];
+
+/**
+ * The company's current look, kept: its fonts (as library fonts) on top of the direction their headline font points to, and its
+ * accent unless the owner gave a color. A dark site is kept on a light background for now (a dark mode comes later).
+ */
+function keepSiteLook(b: SiteBrand, a: CompanyAnswers): Partial<CompanyAnswers> {
+  const heading = b.heading?.font;
+  const fonts = { ...(heading ? { display: heading, headings: heading } : {}), ...(b.body ? { body: b.body.font } : {}), ...(b.labels ? { labels: b.labels.font } : {}) };
+  const direction = heading && SERIF_FONTS.includes(heading) ? "Editorial" : heading || b.body ? "Precise" : (a.direction ?? DEFAULT_DIRECTION);
+  return {
+    fonts, direction, directionWhy: "from your current site", keptSiteLook: true, siteWasDark: b.dark,
+    ...(a.brand_color ? {} : b.accent ? { brand_color: b.accent.toLowerCase() } : {}),
+    icons: a.icons ?? "line",
+  };
+}
 const suggestedGoal = (f: Facts): "email" | "call" | "visit" => (f.email ? "email" : f.phone ? "call" : "visit");
 const GOAL_WORDS = { email: "email you", call: "call you", visit: "visit you" } as const;
 const ICON_PHRASE = { line: "simple line icons", filled: "bold filled icons", photos: "photos of real work", illustrations: "illustrations", type: "type only, no icons" } as const;
@@ -94,7 +111,13 @@ const ICON_PHRASE = { line: "simple line icons", filled: "bold filled icons", ph
 function lookLine(a: CompanyAnswers): string {
   const dir = a.direction ?? DEFAULT_DIRECTION;
   const accent = a.brand_color ? `your color ${a.brand_color} as the one accent` : "one accent color, a default until you give me yours";
-  return `${dir}: ${describeDirection(dir)}, ${accent}, ${ICON_PHRASE[a.icons ?? "line"]}`;
+  // Fonts kept from the site (or asked for) are said as they are; otherwise the direction's own type.
+  const f = a.fonts ?? {};
+  const type = f.display || f.body
+    ? `${f.display ?? describeDirection(dir)} headlines${f.body ? ` with ${f.body} text` : ""}${f.labels && f.labels !== f.body ? ` and ${f.labels} labels` : ""}`
+    : describeDirection(dir);
+  const light = a.keptSiteLook && a.siteWasDark ? ", on a light background for now (a dark mode comes later)" : "";
+  return `${dir}: ${type}, ${accent}, ${ICON_PHRASE[a.icons ?? "line"]}${light}`;
 }
 
 /** The labelled summary the owner reviews before anything is saved. */
@@ -127,7 +150,9 @@ export function question(step: CompanyStep, f: Facts, a: CompanyAnswers = {}): s
     case "tone":
       return "How should your site sound and feel? For example: confident and warm, calm and expert, or bold and playful. Or say skip.";
     case "visual":
-      return "Now the look. Any preferences for colors, fonts or icons? Or websites and brands whose look you admire? Paste links if you like. If not, just say not really and I'll suggest a look.";
+      return f.brand
+        ? `Now the look. Your current site uses ${describeBrand(f.brand)}. Keep that look, or tell me what you'd like instead: colors, fonts or icons. You can also paste sites or brands whose look you admire.`
+        : "Now the look. Any preferences for colors, fonts or icons? Or websites and brands whose look you admire? Paste links if you like. If not, just say not really and I'll suggest a look.";
     case "visualConfirm":
       return `Here's what I'd suggest, ${a.directionWhy ?? "as a start"}: ${lookLine(a)}. Sounds good, or would you change anything?`;
     case "changes":
@@ -185,6 +210,14 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
       return { ok: true, set: { ...(tone.length >= 2 ? { tone } : {}), ...(color ? { brand_color: color } : {}) } };
     }
     case "visual": {
+      // Their current site's look, kept: "keep it", "yes", or keep with extras ("keep it, but add illustrations, we like ideo.com").
+      if (f.brand && (takesSuggestion(text) || /\b(keep|same|as (it )?is|stay)\b/i.test(text))) {
+        const kept = keepSiteLook(f.brand, a);
+        const extra = readVisual(text, { ...a, ...kept });
+        return { ok: true, set: { ...kept, visual: text.slice(0, 400), ...(extra.brand_color ? { brand_color: extra.brand_color } : {}), ...(extra.inspiration ? { inspiration: extra.inspiration } : {}), ...(iconStyleIn(text) ? { icons: iconStyleIn(text)! } : {}) } };
+      }
+      // No preference, with a site that has a look: propose keeping it.
+      if (f.brand && NO_PREFERENCE.test(text)) return { ok: true, set: keepSiteLook(f.brand, a), propose: true };
       // No preference: Scout proposes a look from the tone and what the company does, and asks if it sounds good.
       if (NO_PREFERENCE.test(text)) {
         const chosen = chooseDirection({ tone: a.tone, vertical: a.vertical });
@@ -289,7 +322,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
 
       const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; address?: string; phone?: string; email?: string };
       const snap = read0.snap as unknown as { emails?: string[]; phones?: string[] };
-      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null };
+      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null };
       const step = read0.step ?? "about";
       const prior = read0.answers ?? {};
       // At the review, naming a part asks that question again; once answered, the review comes back.
@@ -345,10 +378,11 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
         // The direction code chose, and the owner's own words, as owner choices on top of the base look.
         const direction = answers.direction ?? chooseDirection({ visual: answers.visual, tone: answers.tone, vertical: answers.vertical }).direction;
         const choices = [...brief.look.owner_choices];
-        if (answers.visual) choices.push({ part: "visual style", value: lookLine(answers), owner_words: answers.visual });
+        if (answers.visual && !answers.keptSiteLook) choices.push({ part: "visual style", value: lookLine(answers), owner_words: answers.visual });
         if (answers.inspiration?.length) choices.push({ part: "looks admired", value: `cues only, never their words or layout: ${answers.inspiration.join(", ")}`, owner_words: answers.inspiration.join(", ") });
         if (answers.changes) choices.push({ part: "what to do differently", value: answers.changes, owner_words: answers.changes });
-        const v = validateCompanyBrief({ ...brief, look: { ...brief.look, direction, owner_choices: choices } });
+        if (answers.keptSiteLook) choices.push({ part: "kept from the current site", value: lookLine(answers), owner_words: answers.visual ?? "Sounds good (Scout proposed keeping the current look)" });
+        const v = validateCompanyBrief({ ...brief, look: { ...brief.look, direction, owner_choices: choices, ...(answers.fonts && Object.keys(answers.fonts).length ? { fonts: answers.fonts } : {}) } });
         if (!v.ok) throw new Error(v.error);
         brief = v.brief;
         s = { ...s, phase: "summary", company: { ...read0, step: undefined, answers }, site: { brief: brief as unknown as Record<string, unknown> } };

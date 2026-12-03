@@ -74,4 +74,14 @@ await test("the tile draws the brief's direction: Precise sets Inter and Space G
   assert.equal(editorial.tokens.display, "Fraunces");
 });
 
+await test("fonts kept from the site sit on top of the direction, and Satoshi loads from Fontshare", () => {
+  const { brief } = importToCompanyBrief(snap, owner, { vertical: "software studio", brand_color: "#126fff" });
+  const b = { ...brief, look: { ...brief.look, direction: "Precise" as const, fonts: { display: "Satoshi" as const, headings: "Satoshi" as const, body: "Inter" as const, labels: "Space Grotesk" as const } } };
+  const { html, tokens } = companyTile(b);
+  assert.equal(tokens.display, "Satoshi");
+  assert.ok(html.includes("api.fontshare.com/v2/css?f[]=satoshi@400,500,700"), "Satoshi from Fontshare");
+  assert.ok(html.includes("family=Inter") && html.includes("family=Space+Grotesk"), "the rest from Google Fonts");
+  assert.ok(companyTileChecks(html, b, tokens).ok);
+});
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

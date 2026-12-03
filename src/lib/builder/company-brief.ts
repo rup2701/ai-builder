@@ -7,6 +7,8 @@ import { z } from "zod";
  */
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "a color like #483d8b");
+/** A font of the look library (runner consulting look.md). */
+const LibraryFontName = z.enum(["Inter", "Inter Tight", "Manrope", "Space Grotesk", "Satoshi", "Fraunces", "Newsreader", "Source Serif 4"]);
 const text = z.string().trim().min(1).max(4000);
 const paras = z.array(text).max(30);
 const https = z.string().regex(/^https:\/\/\S+$/).max(500);
@@ -105,6 +107,16 @@ export const CompanyBrief = z.object({
     mode: z.literal("light"),
     direction: z.enum(["Editorial", "Precise", "Ledger"]),
     accent: hex.nullable(),
+    /**
+     * Fonts the owner chose on top of the direction's (kept from their current site, or asked for): the start of the owner's
+     * changes to the base look (look.json). Each is a font of the look library. A missing one is the direction's.
+     */
+    fonts: z.object({ display: LibraryFontName.optional(), headings: LibraryFontName.optional(), labels: LibraryFontName.optional(), body: LibraryFontName.optional() }).optional(),
+    /** What the company's current site uses, read from its CSS: a fact for the owner to keep or change, not a choice. */
+    site_brand: z.object({
+      heading: z.string().max(80).nullable(), body: z.string().max(80).nullable(), labels: z.string().max(80).nullable(),
+      accent: hex.nullable(), background: hex.nullable(), dark: z.boolean(),
+    }).nullable().optional(),
     owner_choices: z.array(z.object({ part: z.string(), value: z.string(), owner_words: z.string() })),
     should_feel: z.array(z.string()).max(8),
     should_not_look_like: z.array(z.string()).max(8),

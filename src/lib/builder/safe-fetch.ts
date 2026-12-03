@@ -92,6 +92,34 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
   return new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks));
 }
 
+/** A stylesheet stops here: enough for a site's fonts and colors, never a whole framework bundle read without end. */
+export const MAX_CSS_BYTES = 500_000;
+
+/**
+ * A site's stylesheet, with the same protections as a page: a public address only, a few redirects, a time limit and a size
+ * cap. Used only to read the site's own fonts and colors (site-brand.ts); nothing in it is run.
+ */
+export async function safeFetchCss(raw: string, deps: FetchDeps = {}): Promise<string> {
+  const doFetch = deps.fetchImpl ?? fetch;
+  let current = await assertPublicUrl(raw, deps.resolve);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const res = await doFetch(current.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { "user-agent": "Mozilla/5.0 (compatible; AppnomicsImport/1.0; +https://appnomics.dev)", accept: "text/css" },
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc || hop === MAX_REDIRECTS) throw new ImportError("A stylesheet redirects too many times.");
+      current = await assertPublicUrl(new URL(loc, current).toString(), deps.resolve);
+      continue;
+    }
+    if (!res.ok || !/text\/css/i.test(res.headers.get("content-type") ?? "")) throw new ImportError("Not a stylesheet.");
+    return readCapped(res, MAX_CSS_BYTES);
+  }
+  throw new ImportError("A stylesheet redirects too many times.");
+}
+
 /** Fetches one HTML page safely. Returns the final address and the page source. */
 export async function safeFetchHtml(raw: string, deps: FetchDeps = {}): Promise<{ url: string; html: string }> {
   const doFetch = deps.fetchImpl ?? fetch;

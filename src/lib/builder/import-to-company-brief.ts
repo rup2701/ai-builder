@@ -385,7 +385,7 @@ export function onboardingFor(given: Partial<CompanyOnboardingT>, content: Compa
  * The company brief from a crawl. The caller must pass proof that the owner (or someone they allowed) said the site can be used.
  * `result` is the reader's mapped result when there is one (the business name and facts the model copied); the structure comes from the page text.
  */
-export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages" | "emails" | "phones" | "socials" | "images">, consent: Consent, given: Partial<CompanyOnboardingT> = {}, result?: Pick<ImportResult, "name" | "kind" | "address" | "phone" | "email">): { brief: CompanyBriefT; notFound: string[] } {
+export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages" | "emails" | "phones" | "socials" | "images"> & { brand?: SiteSnapshot["brand"] }, consent: Consent, given: Partial<CompanyOnboardingT> = {}, result?: Pick<ImportResult, "name" | "kind" | "address" | "phone" | "email">): { brief: CompanyBriefT; notFound: string[] } {
   const isTest = "privateTest" in consent && consent.privateTest === true && !!consent.by;
   const isOwner = "ownerConfirmed" in consent && consent.ownerConfirmed === true && !!consent.confirmedBy;
   if (!isTest && !isOwner) throw new Error("The owner has not confirmed that this site can be used.");
@@ -443,7 +443,7 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
     onboarding,
     consent: isTest ? { private_test: true as const, by, at } : { owner_confirmed: true as const, confirmed_by: by, at, ...((consent as { quote?: string }).quote ? { quote: (consent as { quote?: string }).quote } : {}) },
     ...(isTest ? { private_test: true } : {}),
-    look: look(onboarding),
+    look: { ...look(onboarding), site_brand: snap.brand ? { heading: snap.brand.heading?.found ?? null, body: snap.brand.body?.found ?? null, labels: snap.brand.labels?.found ?? null, accent: snap.brand.accent, background: snap.brand.background, dark: snap.brand.dark } : null },
     blocks: { off },
     content: c,
     source: { pages },
