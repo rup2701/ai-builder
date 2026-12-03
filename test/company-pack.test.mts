@@ -427,4 +427,46 @@ await test("the direction comes from the owner's visual words, then tone, then w
   assert.deepEqual(linksIn("we like stripe.com, https://linear.app and mail me at a@b.com"), ["https://stripe.com", "https://linear.app"]);
 });
 
+await test("a yes said in a sentence takes the suggestion; a yes that goes on to change it is an answer", async () => {
+  const { parseAnswer } = await import("../src/lib/agents/company-interviewer");
+  const f = { name: "CreativeGray", kind: "AI-accelerated MVP studio", email: "hi@x.example" };
+  for (const t of ["yes you got it right", "Yes, that's right", "that's it, spot on", "yep", "correct"]) {
+    const r = parseAnswer("about", t, f);
+    assert.ok(r.ok && r.set.vertical === "AI-accelerated MVP studio", t);
+  }
+  const but = parseAnswer("about", "yes, but we also rescue stalled MVPs", f);
+  assert.ok(but.ok && but.set.vertical === "yes, but we also rescue stalled MVPs", "a yes with a but is their own sentence");
+  // After a proposal, and at the summary, a yes with a but changes the look or names the part, never just saves.
+  const tweak = parseAnswer("visualConfirm", "yes, but more classic serif", f, { direction: "Precise" });
+  assert.ok(tweak.ok && tweak.set.direction === "Editorial", "the but is read as their own take");
+  assert.equal(parseAnswer("review", "yes but change the tone", f).ok, false, "not saved");
+  const own = parseAnswer("about", "We build the first version of software for founders", f);
+  assert.ok(own.ok && own.set.vertical === "We build the first version of software for founders");
+});
+
+await test("what code took from an answer shows as What I understood, and never just repeats the owner's words", async () => {
+  const ai = makeCompanyInterviewer(read);
+  const a = await ai.turn(start(), "larkfield.example");
+  type M = { understood?: string; question?: string; text: string };
+  const lastMsg = (s: WorkspaceState) => s.msgs[s.msgs.length - 1] as unknown as M;
+  const yes = await ai.turn(a.state, "yes you got it right");
+  assert.equal(lastMsg(yes.state).understood, "Larkfield Learning: reading programmes. I'll use that to steer the design.");
+  assert.match(lastMsg(yes.state).question ?? "", /Who are your customers/);
+  const own = await ai.turn(a.state, "We write reading programmes for schools");
+  assert.equal(lastMsg(own.state).understood, undefined, "their own sentence is not repeated back");
+  const serves = await ai.turn(yes.state, "schools, teachers and parents");
+  assert.equal(lastMsg(serves.state).understood, "Your customers: schools, teachers and parents.");
+  const goal = await ai.turn(serves.state, "yes");
+  assert.equal(lastMsg(goal.state).understood, "Visitors will be invited to email you.");
+  const tone = await ai.turn(goal.state, "calm and warm, brand color #483d8b");
+  assert.equal(lastMsg(tone.state).understood, "Tone: calm and warm. Brand color: #483d8b, the one accent.");
+  const look = await ai.turn(tone.state, "classic serif, illustrations, we like ideo.com");
+  assert.match(lastMsg(look.state).understood ?? "", /^Look: Editorial: classic serif headlines in Fraunces.*illustrations\. Sites you admire, for cues only: ideo\.com\.$/);
+  // A site admired, pasted on its own as the answer, is an answer: the interview goes on, and the company site is not replaced.
+  const bare = await ai.turn(tone.state, "ideo.com");
+  assert.equal(bare.state.company?.url, "https://larkfield.example");
+  assert.deepEqual(bare.state.company?.answers?.inspiration, ["https://ideo.com"]);
+  assert.equal(bare.state.company?.step, "changes");
+});
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

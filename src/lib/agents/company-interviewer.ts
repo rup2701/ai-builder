@@ -72,7 +72,12 @@ export function foundText(b: CompanyBriefT, pages: number): string {
 /** The questions in order. visualConfirm comes only after Scout proposed a look; review always ends it. */
 export const STEPS: CompanyStep[] = ["about", "serves", "goal", "tone", "visual", "changes", "review"];
 const SKIP = /^(skip|no|none|nothing|nope|pass|not really|no thanks|n\/a|-)[\s.!]*$/i;
-const YESISH = /^(yes|yeah|yep|yup|correct|right|that'?s right|exactly|sure|ok|okay|sounds good|looks good|perfect|great|love it|go ahead|save( it)?)\b/i;
+const YESISH = /^(yes|yeah|yep|yup|correct|right|that'?s (right|it|correct)|exactly|spot on|sure|ok|okay|sounds good|looks good|perfect|great|love it|go ahead|save( it)?)\b/i;
+/**
+ * A yes to a suggestion, said in a sentence ("yes you got it right", "that's right, spot on"), and not a yes that goes on
+ * to change it ("yes, but we also do audits"). Short or long, it takes the suggestion; a "but" or "actually" makes it an answer.
+ */
+const takesSuggestion = (text: string) => YESISH.test(text.trim()) && !/\b(but|except|actually|however|though|although|also|instead|rather)\b/i.test(text) && wordCount(text) <= 12;
 /** No preference about the look: Scout proposes one. */
 const NO_PREFERENCE = /^(not really|no( preference)?|none|nothing|skip|you (choose|decide|pick)|up to you|surprise me|suggest( one| something)?|i don'?t know|no idea|not sure)[\s.!]*$/i;
 /** Not an answer: a pause, a shrug or a question back. Asked again in one plain line, and nothing moves on. */
@@ -154,7 +159,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
   if (FILLER.test(text)) return { ok: false, again: step === "serves" ? "List a few kinds of customers, separated by commas, or say skip." : step === "goal" ? "Reply email, call or visit." : step === "about" ? `Please say in a sentence what ${f.name} does. It only steers the design.` : step === "review" ? "Say yes to save the brief, or name the part to change." : "Tell me in a few words, or say skip." };
   switch (step) {
     case "about": {
-      if (YESISH.test(text) && f.kind && wordCount(text) <= 4) return { ok: true, set: { vertical: f.kind } };
+      if (f.kind && takesSuggestion(text)) return { ok: true, set: { vertical: f.kind } };
       const v = unquote(text);
       if (v.length < 3 || SKIP.test(v)) return { ok: false, again: `Please say in a sentence what ${f.name} does. It only steers the design.` };
       if (v.length > 160) return { ok: false, again: "That's a lot to fit: please put it in one shorter sentence, up to about 25 words." };
@@ -188,7 +193,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
       return { ok: true, set: readVisual(text, a) };
     }
     case "visualConfirm": {
-      if (YESISH.test(text)) return { ok: true, set: {} };
+      if (takesSuggestion(text)) return { ok: true, set: {} };
       // Anything else is the owner's own take on the look: read it like an answer to the visual question.
       return { ok: true, set: readVisual(text, a) };
     }
@@ -197,7 +202,33 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
       return { ok: true, set: { changes: text.slice(0, 400) } };
     }
     case "review":
-      return YESISH.test(text) ? { ok: true, set: {} } : { ok: false, again: "Say yes to save the brief, or name the part to change: what you do, customers, first step, tone, visual design or done differently." };
+      return takesSuggestion(text) ? { ok: true, set: {} } : { ok: false, again: "Say yes to save the brief, or name the part to change: what you do, customers, first step, tone, visual design or done differently." };
+  }
+}
+
+/**
+ * What code took from an answer, in one or two plain lines, for the "What I understood" block. Only when code interpreted
+ * something (a yes to a suggestion, a list split into items, a color pulled out, a default, a look read from words), never
+ * when it would only repeat the owner's words back.
+ */
+export function understoodFrom(step: CompanyStep, text: string, set: Partial<CompanyAnswers>, a: CompanyAnswers, f: Facts): string | null {
+  const same = (x: string) => x.trim().toLowerCase().replace(/[.!\s]+$/, "") === text.trim().toLowerCase().replace(/[.!\s]+$/, "");
+  switch (step) {
+    case "about":
+      return set.vertical && !same(set.vertical) ? `${f.name}: ${set.vertical}. I'll use that to steer the design.` : null;
+    case "serves":
+      if (!set.serves) return null;
+      return set.serves.length ? `Your customers: ${list(set.serves)}.` : "No customers listed: the design takes its cues from what you do.";
+    case "goal":
+      return set.visitor_goal ? `Visitors will be invited to ${GOAL_WORDS[set.visitor_goal]}.` : null;
+    case "tone":
+      if (!set.tone && !set.brand_color) return "No tone given: I'll go with professional and approachable, and you can change it at the end.";
+      return set.brand_color ? `${set.tone ? `Tone: ${set.tone}. ` : ""}Brand color: ${set.brand_color}, the one accent.` : null;
+    case "visual":
+    case "visualConfirm":
+      return `Look: ${lookLine(a)}.${a.inspiration?.length ? ` Sites you admire, for cues only: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "")))}.` : ""}`;
+    default:
+      return null;
   }
 }
 
@@ -231,11 +262,11 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       }
 
       const link = linkIn(text);
-      // The site already read, named again in an answer, is an answer, not a new address. During the questions, only a message
-      // that is mostly a link starts a new read, so "we are like basecamp.com" is an answer, not a request to read Basecamp.
+      // A link reads the company's site only before the questions start. Once they have, every link is an answer: a site the
+      // owner admires ("ideo.com"), or a detail ("we are like basecamp.com"), never a new site to read. A different company
+      // site is a new project. (A short answer with a link used to start a new read and lose the interview.)
       const sameSite = link && prev.company?.snap && host(link) === host(prev.company.url);
-      const mostlyLink = wordCount(text) <= 6;
-      if (link && !sameSite && (!prev.company?.step || mostlyLink)) {
+      if (link && !sameSite && !prev.company?.step) {
         const reads = prev.company?.reads ?? 0;
         if (reads >= MAX_READS) { bot("This project has read as many websites as it can. Start a new project to try another one."); return { state: s, usage: none }; }
         try {
@@ -263,7 +294,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
       const prior = read0.answers ?? {};
       // At the review, naming a part asks that question again; once answered, the review comes back.
       if (step === "review") {
-        const part = YESISH.test(text) ? null : partNamed(text);
+        const part = takesSuggestion(text) ? null : partNamed(text);
         if (part) {
           s = { ...s, company: { ...read0, step: part, answers: { ...prior, revisit: true } } };
           bot(question(part, facts, prior));
@@ -285,9 +316,10 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
         const { revisit: _revisit, ...kept } = answers;
         const nextAnswers = next === "review" ? kept : answers;
         s = { ...s, company: { ...read0, step: next, answers: nextAnswers } };
-        // The owner's own take on the look gets a one-line read-back, so they see what code understood.
-        const readBack = step === "visual" ? `Got it: ${lookLine(nextAnswers)}.\n\n` : "";
-        bot(readBack + question(next, facts, nextAnswers));
+        // What code took from the answer, drawn as "What I understood" above the next question, so a misreading is caught at once.
+        const said = understoodFrom(step, text, parsed.set, nextAnswers, facts);
+        const q = question(next, facts, nextAnswers);
+        s = pushMsg(s, said ? { kind: "bot", text: `${said}\n\n${q}`, understood: said, question: q } : { kind: "bot", text: q });
         return { state: s, usage: none };
       }
 
