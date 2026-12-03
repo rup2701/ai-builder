@@ -107,7 +107,9 @@ export function summarizeRead(r: ImportResult, notFound: string[]) {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
-const YES = /\b(yes|yeah|yep|yup|i am|i'm|i own|i run|we own|we run|mine|ours|my restaurant|our restaurant|owner|confirm(ed)?)\b/i;
+// The ways people say a site is theirs and can be used, as they type them: "it is my site", "our website", "go ahead".
+// A no anywhere in the message still wins (NO below), so "it's not my site" is never a yes.
+const YES = /\b(yes|yeah|yep|yup|i am|i'm|i own|i run|we own|we run|mine|ours|owner|confirm(ed)?|sure|of course|absolutely|correct|go ahead|(my|our) (own )?(restaurant|site|website|web site|company|business|studio|shop|store|firm|page|domain)|(please )?use it)\b/i;
 const NO = /\b(not|no|nope|never|dont|cannot|cant|wont)\b|n't/i;
 
 const TEST = /\b(private test|just a test|only a test|for testing|testing the builder)\b/i;

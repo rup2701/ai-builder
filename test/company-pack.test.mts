@@ -253,36 +253,74 @@ await test("a brief with owner photos and a wider team in groups is valid; a pho
   assert.equal(validateCompanyBrief(withStock({ src: "/Users/someone/logo.svg", file: "/brand/logo.svg", role: "logo", use: true })).ok, false, "a local path is not a source");
 });
 
-// ---- the Builder flow: link, what was found, yes, brief ----
+// ---- the Builder flow: link, what was found, five short questions, brief ----
 const read = async (): Promise<CompanyRead> => ({ snap, facts: { name: "Larkfield", kind: "reading programmes" }, costUsd: 0.003, inputTokens: 100, outputTokens: 50 });
 const start = (): WorkspaceState => ({ ...initialState(), msgs: [], nextId: 1, phase: "intake", sitePack: "company" });
 const last = (s: WorkspaceState) => (s.msgs[s.msgs.length - 1] as { text: string }).text;
+type B = { onboarding: { vertical: string; serves: string[]; visitor_goal: string; tone: string; tone_assumed: boolean; brand_color: string | null }; look: { accent: string | null; owner_choices: { part: string; owner_words: string }[] }; consent: { owner_confirmed?: true; quote?: string }; private_test?: boolean };
+async function answerAll(ai: ReturnType<typeof makeCompanyInterviewer>, s: WorkspaceState, answers: string[], ctx?: { isAdmin?: boolean; userEmail?: string }) {
+  for (const a of answers) s = (await ai.turn(s, a, ctx)).state;
+  return s;
+}
 
-await test("company flow: a link is read and the owner sees what was found and what was not", async () => {
+await test("company flow: a link is read, the owner sees what was found, and the first question follows; nobody is asked if it is their site", async () => {
   const ai = makeCompanyInterviewer(read);
   const r = await ai.turn(start(), "our site is larkfield.example");
   assert.match(last(r.state), /Reading programmes and Teacher workshops/);
   assert.match(last(r.state), /Mira Holt and Tom Reyes/);
   assert.match(last(r.state), /Not on your site.*street address/s);
-  assert.match(last(r.state), /Is this your company's website/);
-  assert.ok(!r.state.site?.brief, "nothing is saved before the owner says yes");
+  assert.match(last(r.state), /what does Larkfield Learning do, in a sentence\? From your site it looks like: reading programmes/);
+  assert.doesNotMatch(last(r.state), /Is this your company's website/);
+  assert.ok(!r.state.site?.brief, "nothing is saved before the questions");
   assert.equal(r.usage?.costUsd, 0.003);
 });
 
-await test("company flow: yes saves the brief, with a brand color typed in the answer", async () => {
+await test("company flow: five answers make the brief, with the owner's words kept and the link as their word", async () => {
   const ai = makeCompanyInterviewer(read);
   const a = await ai.turn(start(), "https://larkfield.example");
-  const b = await ai.turn(a.state, "Yes, it's ours. Use #483D8B please");
-  const brief = b.state.site?.brief as { look: { accent: string }; consent: { quote: string } } | undefined;
-  assert.equal(b.state.phase, "summary");
-  assert.equal(brief?.look.accent, "#483d8b");
-  assert.match(brief!.consent.quote, /Yes, it's ours/);
-  assert.match(last(b.state), /brief is saved/);
-  const c = await ai.turn(b.state, "what now?");
+  const s = await answerAll(ai, a.state, [
+    "We write reading programmes and train teachers to use them.",
+    "primary schools, reading teachers and parents",
+    "email",
+    "calm and warm, our brand color is #483D8B",
+    "add a light mode",
+  ]);
+  const brief = s.site?.brief as unknown as B;
+  assert.equal(s.phase, "summary");
+  assert.equal(brief.onboarding.vertical, "We write reading programmes and train teachers to use them");
+  assert.deepEqual(brief.onboarding.serves, ["primary schools", "reading teachers", "parents"]);
+  assert.equal(brief.onboarding.visitor_goal, "email");
+  assert.equal(brief.onboarding.tone, "calm and warm");
+  assert.equal(brief.onboarding.tone_assumed, false);
+  assert.equal(brief.look.accent, "#483d8b");
+  assert.ok(brief.look.owner_choices.some((c) => c.owner_words === "add a light mode"), "what to do differently is an owner choice, in their words");
+  assert.equal(brief.consent.owner_confirmed, true);
+  assert.equal(brief.consent.quote, "https://larkfield.example", "the link message is the owner's word");
+  assert.match(last(s), /brief is saved.*What you do: We write reading programmes.*Your customers: primary schools, reading teachers and parents.*invited to email you.*calm and warm.*#483d8b.*add a light mode/s);
+  const c = await ai.turn(s, "what now?");
   assert.match(last(c.state), /Press Build my site/);
 });
 
-await test("company flow: no, an unclear answer and a missing link save nothing", async () => {
+await test("company flow: yes takes the suggestion, skip keeps the defaults, and an unclear answer gets one plain line", async () => {
+  const ai = makeCompanyInterviewer(read);
+  const a = await ai.turn(start(), "larkfield.example");
+  const s = await answerAll(ai, a.state, ["yes", "skip", "yes", "skip", "no"]);
+  const brief = s.site?.brief as unknown as B;
+  assert.equal(brief.onboarding.vertical, "reading programmes", "yes takes what the site suggested");
+  assert.deepEqual(brief.onboarding.serves, []);
+  assert.equal(brief.onboarding.visitor_goal, "email", "yes takes the suggested first step");
+  assert.equal(brief.onboarding.tone_assumed, true, "no feel given: the default, marked as assumed");
+  assert.match(last(s), /my default; say if you want something else/);
+  // An answer code cannot read is asked again in one plain line, and nothing moves on.
+  const b = await ai.turn(a.state, "yes");
+  const unclear = await ai.turn(b.state, "hmm");
+  assert.equal((await ai.turn(unclear.state, "maybe later")).state.company?.step, "serves");
+  const g = await answerAll(ai, b.state, ["skip"]);
+  const goal = await ai.turn(g, "whatever works");
+  assert.equal(last(goal.state), "Reply email, call or visit.");
+});
+
+await test("company flow: a missing link, no site, and a private test for admins only", async () => {
   const ai = makeCompanyInterviewer(read);
   assert.equal(last((await ai.turn(start(), "hello")).state), COMPANY_ASK_LINK);
   // The Home card sends the company's name first; Scout then asks for an existing site to use for content.
@@ -291,16 +329,17 @@ await test("company flow: no, an unclear answer and a missing link save nothing"
   assert.match(COMPANY_ASK_LINK, /existing site that can be used for content/);
   // No site yet: a plain answer, not the same question again.
   assert.equal(last((await ai.turn(named.state, "No, we don't have one")).state), COMPANY_NO_SITE);
+  // During the questions, a sentence that mentions another site is an answer, not a new read.
   const a = await ai.turn(start(), "larkfield.example");
-  const no = await ai.turn(a.state, "No, it is not mine");
-  assert.ok(!no.state.site?.brief);
-  assert.match(last(no.state), /owner says it can be used/);
-  const same = await ai.turn(a.state, "yes, larkfield.example is ours");
-  assert.ok(same.state.site?.brief, "the same site named in a yes is an answer, not a new read");
-  const notAdmin = await ai.turn(a.state, "this is a private test");
-  assert.ok(!notAdmin.state.site?.brief, "only admins may save a private test");
-  const admin = await ai.turn(a.state, "this is a private test", { isAdmin: true, userEmail: "rp@example.com" });
-  assert.equal((admin.state.site?.brief as { private_test?: boolean }).private_test, true);
+  const about = await ai.turn(a.state, "We write reading programmes, a bit like readingeggs.com but for schools");
+  assert.equal(about.state.company?.url, "https://larkfield.example");
+  assert.equal(about.state.company?.step, "serves");
+  const five = ["yes", "skip", "yes", "skip", "no"];
+  const notAdmin = await answerAll(ai, (await ai.turn(start(), "larkfield.example, this is a private test")).state, five);
+  assert.ok(!(notAdmin.site?.brief as unknown as B).private_test, "only admins may save a private test");
+  const adminCtx = { isAdmin: true, userEmail: "rp@example.com" };
+  const admin = await answerAll(ai, (await ai.turn(start(), "larkfield.example, this is a private test", adminCtx)).state, five, adminCtx);
+  assert.equal((admin.site?.brief as unknown as B).private_test, true);
 });
 
 await test("links and colors are found in plain messages", () => {

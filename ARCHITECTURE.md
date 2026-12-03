@@ -49,10 +49,10 @@ A pack is a kind of site. Its truth lives in the runner at `vertical-packs/<pack
 | `site` | Waitlist site | Neon + Vercel | Owner area for sign-ups, from the first deploy | on |
 | `product-showcase` | Website for an existing product | Static, Vercel only | None | `ENABLE_SHOWCASE_PACK=1` |
 | `local-business` | Restaurant site (home, /menu, /story) | Static, Vercel only | Added after Live (stage two) | `ENABLE_LOCAL_PACK=1` and `ENABLE_LOCAL_BUILD=1` |
-| `company` | Small company site rebuilt from its own website (`/new?kind=site&pack=company`: link, what was found, yes, build) | Static, Vercel only | None | `ENABLE_COMPANY_PACK=1` |
+| `company` | Small company site rebuilt from its own website (Home card or `/new?kind=site&pack=company`: name, link, what was found, five short questions, build) | Static, Vercel only | None | `ENABLE_COMPANY_PACK=1` |
 | `store` | Online store | Runner only; its deploy variable names are not mapped | Owner area | not in the current flow |
 
-A company brief is made by code, not an interview: the website reader reads the site, `import-to-company-brief.ts` cuts the pages at their own headings and keeps every word (only the mechanical fixes it lists), and `company-interviewer.ts` shows the owner what was found before they say yes. By hand: `scripts/import-company.mts`. The runner's company check (`src/company-check.ts`) then reads every built page and refuses to deploy a sentence that is not from the site.
+A company brief is made by code, with no model writing anything: the website reader reads the site, `import-to-company-brief.ts` cuts the pages at their own headings and keeps every word (only the mechanical fixes it lists), and `company-interviewer.ts` shows the owner what was found, then asks five short questions code reads (what the company does, who it serves, what a visitor should do first, how the site should feel, what to do differently) for the brief's onboarding and owner choices. Giving the link in this flow is the owner's word that the site is theirs; that message is kept as the consent quote, and nobody is asked again. By hand: `scripts/import-company.mts`. The runner's company check (`src/company-check.ts`) then reads every built page and refuses to deploy a sentence that is not from the site.
 
 The Builder copies each pack's interview and example brief into `src/lib/builder/site-pack.generated.ts`. After changing either in the runner, run `npm run sync:site-pack` in the Builder and commit the generated file.
 
