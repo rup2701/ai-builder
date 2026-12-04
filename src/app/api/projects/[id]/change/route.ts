@@ -11,8 +11,9 @@ import { packNoteOf, pageContentOf, planChange, sectionsOf, siteNameOf } from "@
 import { logUsage } from "@/lib/usage";
 import { attachmentNote } from "@/lib/builder/site-assets";
 import { ChangeBody as Body } from "@/lib/builder/change-body";
+import { readPageSections } from "@/lib/builder/page-sections";
 import type { Msg, WorkspaceState } from "@/lib/workspace/types";
-import { appliedChanges, changeLimit, changeMsgs, changesUsed, cleanInstruction, isMaking, LONG_REQUEST, MAX_REVISIONS, mergeWorkerUpdates, MIN_INSTRUCTION, needsAnswer, siteIsLive, type ChangeMsg } from "@/lib/builder/site-change";
+import { appliedChanges, changeLimit, changeMsgs, changesUsed, cleanInstruction, isMaking, isQuestion, MAX_REVISIONS, mergeWorkerUpdates, MIN_INSTRUCTION, needsAnswer, siteIsLive, type ChangeMsg } from "@/lib/builder/site-change";
 
 export const dynamic = "force-dynamic";
 // Scout rewrites the request with one or two model calls before the card appears.
@@ -141,8 +142,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return queue(m, { status: "queued", action: "make", feedback, lastFeedback: typed, adjustments: [...(m.adjustments ?? []), typed], revisions: (m.revisions ?? 0) + 1, note: undefined, ...(have.size ? { assets: [...have.values()] } : {}) });
   }
 
-  // A new request. The one above has to be answered first, because the next change would build on top of it.
-  if (changeMsgs(state).some(needsAnswer)) return fail("Approve or cancel the change above first.", 409);
+  // A new request. The one above has to be answered first, because the next change would build on top of it. A question is
+  // the exception: Scout answers it and the preview keeps waiting, so the owner can ask without leaving the change.
+  const waiting = changeMsgs(state).find(needsAnswer);
+  if (waiting && !isQuestion(data.text)) return fail("Approve or cancel the change above first.", 409);
   const text = cleanInstruction(data.text);
   if (text.length < MIN_INSTRUCTION) return fail("Say a little more about what to change.", 400);
   const loaded = await loadAssets(data.assetIds);
@@ -161,7 +164,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const model = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
     const brief = state.site?.brief ?? {};
     const siteName = siteNameOf(brief);
-    const { plan, usage } = await planChange(anthropicComplete({ apiKey, model, timeoutMs: 30000, maxTokens: 3000 }), text + note, { siteName, sections: sectionsOf(brief), applied: appliedChanges(state), content: pageContentOf(brief), packNote: packNoteOf(brief) });
+    // The page as the owner sees it: the live site's sections, read now. The brief's headings when it cannot be read.
+    const liveUrl = state.site?.build?.url;
+    const live = typeof liveUrl === "string" && /^https:\/\//.test(liveUrl) ? await readPageSections(liveUrl) : [];
+    const sections = live.length ? live : sectionsOf(brief);
+    const { plan, usage } = await planChange(anthropicComplete({ apiKey, model, timeoutMs: 30000, maxTokens: 3000 }), text + note, { siteName, sections, applied: appliedChanges(state), content: pageContentOf(brief), packNote: packNoteOf(brief) });
     if (usage) await logUsage({ projectId: p.id, step: "change_plan", model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costUsd: usage.costUsd }).catch(() => {});
     // A question, or something that cannot be done: the chat keeps what the owner wrote and the reply, and nothing is queued.
     const reply = plan?.answer ?? plan?.decline;
@@ -170,11 +177,18 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       next = pushMsg(next, { kind: "bot", text: reply });
       return save(next);
     }
+    // A question that is really a change ("can you make it bigger?") while a preview waits: nothing new starts on top of it.
+    if (waiting) {
+      let next = pushMsg(state, { kind: "user", text });
+      next = pushMsg(next, { kind: "bot", text: "That sounds like a change. To add it to the change waiting above, press Ask for a change on it and say it there. To make it a change of its own, approve or cancel the one above first." });
+      return save(next);
+    }
     if (plan?.title && plan.changes && plan.instruction) {
       title = plan.title;
       changes = plan.changes;
-      // A long request goes to the agent in the owner's own words as well, so nothing is lost in the rewrite.
-      instruction = text.length > LONG_REQUEST ? `${plan.instruction}\n\nThe owner's own words (follow these exactly where they differ from the summary above):\n${text}` : plan.instruction;
+      // The agent always gets the owner's own words as well, and they win: the rewrite can misplace a section (it once called
+      // a named section "the closing call to action"), and the owner's words are what they asked for.
+      instruction = `${plan.instruction}\n\nThe owner's own words (follow these exactly where they differ from the summary above, above all for which section to change):\n${text}`;
       // The planner may leave the file paths out of its rewrite; the agent always gets them.
       if (note && !plan.instruction.includes("/art/")) instruction += note;
       size = plan.size;

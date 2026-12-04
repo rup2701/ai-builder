@@ -22,7 +22,7 @@ import StorePreview from "./StorePreview";
 import SitePane from "./SitePane";
 import SiteReadyCard from "./SiteReadyCard";
 import SiteChangeCard, { type ChangeAction } from "./SiteChangeCard";
-import { changeMsgs, isMaking, isOpen, MAX_REVISIONS, siteIsLive } from "@/lib/builder/site-change";
+import { changeMsgs, isMaking, isOpen, isQuestion, MAX_REVISIONS, siteIsLive } from "@/lib/builder/site-change";
 import { summarize, verify, type Check } from "@/lib/builder/verify";
 import { accentHex } from "@/lib/builder/interpret";
 import { BUILD_STEPS, iterateTurn, optionsFor, pushMsg, undoState } from "@/lib/workspace/state";
@@ -594,7 +594,9 @@ export default function BuilderWorkspace({ projectId, initial, homeHref, title, 
     if (site && siteIsLive(st)) {
       // Show the message at once. The server's state replaces this when the reply (or the change card) comes back,
       // and it holds the same message, so it is never shown twice.
-      const revising = reviewing && (reviewing.revisions ?? 0) < MAX_REVISIONS;
+      // A question (with no picture attached) goes to Scout to answer, and the preview keeps waiting.
+      const asking = isQuestion(text) && !attached.length;
+      const revising = reviewing && !asking && (reviewing.revisions ?? 0) < MAX_REVISIONS;
       // An adjustment is shown on its change card, not as a chat message after it.
       if (!revising) setSt((s) => pushMsg(s, { kind: "user", text }));
       setPane("chat");
@@ -602,7 +604,7 @@ export default function BuilderWorkspace({ projectId, initial, homeHref, title, 
       setAttached([]);
       setUploadError("");
       const extra = assetIds.length ? { assetIds } : {};
-      // A preview is waiting: what is typed now adjusts that change instead of starting a new one.
+      // A preview is waiting: what is typed now adjusts that change instead of starting a new one (a question is answered instead).
       if (reviewing && revising) void changeAction({ revise: reviewing.id, text, ...extra });
       else void changeAction({ text, ...extra });
       return;
@@ -1076,7 +1078,7 @@ export default function BuilderWorkspace({ projectId, initial, homeHref, title, 
                 disabled={busy}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={onKey}
-                placeholder={busy ? (changeRunning ? "Making your change…" : "Working on it…") : editing ? (reviewing ? "Type what to change, or press Approve…" : "Tell me what to change on your site…") : site ? "Type your answer…" : phase === "intake" ? "Type your answer…" : phase === "summary" ? "Say “build it” or what to change…" : cur ? "Ask for a change…" : "Describe your store…"}
+                placeholder={busy ? (changeRunning ? "Making your change…" : "Working on it…") : editing ? (reviewing ? "Adjust the change, ask a question, or press Approve…" : "Tell me what to change on your site…") : site ? "Type your answer…" : phase === "intake" ? "Type your answer…" : phase === "summary" ? "Say “build it” or what to change…" : cur ? "Ask for a change…" : "Describe your store…"}
                 className="field-sizing-content block max-h-48 min-h-12 w-full resize-none bg-transparent px-4 pb-1 pt-3 text-base leading-snug outline-none placeholder:text-foreground/40 disabled:opacity-60"
               />
               {(attached.length > 0 || uploading || uploadError) && (

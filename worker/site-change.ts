@@ -73,8 +73,13 @@ export function plainFiles(files: string[]): string {
 
 /** What the card shows after a change: the agent's own words when they are plain, otherwise the plain result lines Scout showed in the plan,
  *  otherwise the parts of the page the commit touched. Never empty and never technical. */
-export function ownerSummary(said: string, changes?: string[], files?: string[]): string {
+export function ownerSummary(said: string, changes?: string[], files?: string[], adjustment?: string): string {
   if (isPlainSummary(said)) return said;
+  // After a revision the plan's lines describe the first attempt, not this one: say what the owner last asked instead.
+  if (adjustment?.trim()) {
+    const a = adjustment.trim().replace(/\s+/g, " ");
+    return `Updated as you asked: “${a.length > 160 ? `${a.slice(0, 157).trimEnd()}…` : a}”`;
+  }
   const lines = (changes ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 2);
   if (lines.length) return lines.map((l) => (/[.!?]$/.test(l) ? l : `${l}.`)).join(" ");
   const parts = files?.length ? plainFiles(files) : "";
@@ -491,7 +496,7 @@ export async function runSiteChange(db: Db, job: Job, env: NodeJS.ProcessEnv = p
       baseHead,
       feedback: undefined,
       note: after || !wantPictures ? undefined : "I could not make a preview picture, but the change passed its checks.",
-      summary: ownerSummary(said, msg.changes, files),
+      summary: ownerSummary(said, msg.changes, files, isRevision ? (msg.lastFeedback ?? msg.feedback) : undefined),
       snaps: { before: Boolean(before), after: Boolean(after) },
       snapJobId: log.length ? job.id : undefined,
       anchor,

@@ -62,6 +62,18 @@ export function mergeWorkerUpdates(wanted: WorkspaceState, started: WorkspaceSta
 /** The change is made and waiting for the owner: approve, cancel, or type what to change in the chat. */
 export const needsAnswer = (m: ChangeMsg) => m.status === "review";
 
+/**
+ * A message shaped like a question ("why is this section bigger?", "what font is the heading"), told apart by code. While a
+ * preview waits, a question goes to Scout to answer and the preview keeps waiting; anything else adjusts the change.
+ * "Can you make it bigger?" is a question in shape: Scout answers, and offers to add it to the change.
+ */
+export function isQuestion(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (/\?\s*$/.test(t) || /^(why|what|how|which|where|when|who)\b/.test(t)) return true;
+  // "Do not change the footer" is an instruction; "does the footer have a line" is a question: the word after tells them apart.
+  return /^(is|are|does|do|did|can|could|would|will|should)\s+(you|we|i|it|they|this|that|these|those|the|our|my|there|its|his|her|their)\b/.test(t);
+}
+
 export const MAX_REVISIONS = 5;
 
 /** What has already been made live through the chat, newest last, for Scout to compare a new request with. Undone and removed changes are not in it. */
