@@ -44,7 +44,19 @@ const Item = z.object({ name: z.string().trim().min(1).max(120), text: paras });
  * A section of the site, kept whole: its heading, its own paragraphs, and the cards inside it (a heading one level down on the
  * source page, such as a package, a step or a case study), each with its own words. `from` is the page it came from.
  */
-const Section = z.object({ heading: z.string().trim().min(1).max(160), text: paras, items: z.array(Item).max(40).optional(), from: z.string().max(200).optional() });
+/**
+ * How the section looked on the source page (site-shapes.ts): a row of cards, with columns and whether they carried icons,
+ * pictures or bullet lists, or an accordion. A hint for the build, never a layout it must copy.
+ */
+export const SourceShape = z.object({
+  kind: z.enum(["cards", "accordion"]),
+  count: z.number().int().min(2).max(40),
+  columns: z.number().int().min(1).max(6).optional(),
+  icons: z.boolean().optional(),
+  pictures: z.boolean().optional(),
+  bullets: z.boolean().optional(),
+});
+const Section = z.object({ heading: z.string().trim().min(1).max(160), text: paras, items: z.array(Item).max(40).optional(), from: z.string().max(200).optional(), shape: SourceShape.optional() });
 /** A photo is a path in the site's public folder, from content.images (the owner's own image). */
 const PhotoPath = z.string().regex(/^\/[\w./-]+\.(jpe?g|png|webp|svg)$/i).max(200);
 /** Where an image came from: a web address, or a file the owner gave us ("owner file: <name>"). */
@@ -59,7 +71,7 @@ export const CompanyContent = z.object({
   name: z.string().trim().min(1).max(120),
   legal_name: z.string().trim().min(1).max(160).nullable(),
   intro: z.object({ kicker: z.string().max(120).nullable(), heading: z.string().max(160).nullable(), text: paras }),
-  offerings: z.object({ heading: z.string().max(160).nullable(), items: z.array(Item).max(40) }),
+  offerings: z.object({ heading: z.string().max(160).nullable(), items: z.array(Item).max(40), shape: SourceShape.optional() }),
   sections: z.array(Section).max(60),
   team: z.object({
     heading: z.string().max(160).nullable(),
