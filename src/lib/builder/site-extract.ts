@@ -10,7 +10,25 @@ import { siteBrand, type SiteBrand } from "./site-brand";
 
 /** images: the pictures on this page, so a page's own pictures (an About page's portrait) can go with its words. */
 export type PageText = { url: string; title: string; text: string; images?: SiteImage[] };
-export type SiteImage = { src: string; alt: string };
+/** page: the path of the page it was on; near: the heading above it there, so a build can put it back where it was. */
+export type SiteImage = { src: string; alt: string; page?: string; near?: string };
+
+/**
+ * A resizing service's address (Next.js /_next/image?url=..., Vercel /_vercel/image?url=...) as the original file's address,
+ * so the picture is fetched at full size and named by its own file.
+ */
+export function originalImage(src: string): string {
+  try {
+    const u = new URL(src);
+    if (!/^\/_(next|vercel)\/image\/?$/.test(u.pathname)) return src;
+    const inner = u.searchParams.get("url");
+    if (!inner) return src;
+    const orig = new URL(inner, u.origin);
+    return orig.protocol === "https:" || orig.protocol === "http:" ? orig.toString() : src;
+  } catch {
+    return src;
+  }
+}
 export type SiteAction = { label: string; url: string };
 export type SiteSnapshot = {
   rootUrl: string;
@@ -133,10 +151,11 @@ export function extractPage(html: string, pageUrl: string): Page {
   });
 
   const images: SiteImage[] = [];
-  const addImage = (raw: string | null, alt: string) => {
+  const pagePath = (() => { try { return new URL(pageUrl).pathname; } catch { return "/"; } })();
+  const addImage = (raw: string | null, alt: string, near?: string) => {
     if (!raw || images.length >= MAX_IMAGES) return;
     // Some hosts write the same address two ways (%7E and ~), so compare one spelling.
-    let src = raw.replace(/%7E/gi, "~");
+    let src = originalImage(raw).replace(/%7E/gi, "~");
     // Wix serves the original file at the plain media address, without the /v1/... resize part (which is often a thumbnail).
     const wix = /^(https:\/\/static\.wixstatic\.com\/media\/[^/]+)\/v1\//.exec(src);
     if (wix) src = wix[1];
@@ -149,16 +168,19 @@ export function extractPage(html: string, pageUrl: string): Page {
     // A camera or editor file name is not a description, so it becomes empty (the owner or the agent writes a real one).
     let text = alt.replace(/\.(jpe?g|png|webp|gif|avif)\b/gi, "").replace(/\s+/g, " ").trim();
     if (/^(img|dsc|dscn|pxl|image|photo|screenshot|copy of)?[\s_-]*\d[\w -]*(edited|copy)?$/i.test(text) || /^\d{4,}[\w_-]*$/.test(text) || /_edited|^img_?\d/i.test(text) || /\w+_\w*\d{3,}/.test(text)) text = "";
-    images.push({ src, alt: text.slice(0, 140) });
+    images.push({ src, alt: text.slice(0, 140), page: pagePath, ...(near ? { near } : {}) });
   };
   addImage(ogImage, "");
-  $("img").each((_, el) => {
+  // Headings and pictures in page order, so each picture knows the heading above it.
+  let heading = "";
+  $("h1,h2,h3,h4,img").each((_, el) => {
+    if (el.tagName !== "img") { heading = $(el).text().replace(/\s+/g, " ").trim().slice(0, 120); return; }
     const w = Number($(el).attr("width") ?? 0);
     if (w && w < 120) return;
     // Lazy-loading builders (GoDaddy, others) put a blank 1x1 picture in src and the real one in data-srclazy or data-src.
     const src = $(el).attr("src");
     const lazy = $(el).attr("data-srclazy") ?? $(el).attr("data-src");
-    addImage(abs(lazy && (!src || /^data:/i.test(src)) ? lazy : (src ?? lazy), pageUrl), $(el).attr("alt") ?? "");
+    addImage(abs(lazy && (!src || /^data:/i.test(src)) ? lazy : (src ?? lazy), pageUrl), $(el).attr("alt") ?? "", heading || undefined);
   });
 
   // Stock buttons (Add to Cart, Out of Stock, Sold) say whether a work can be bought, so their words are kept as plain text before buttons are removed.

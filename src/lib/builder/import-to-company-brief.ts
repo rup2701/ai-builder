@@ -308,6 +308,8 @@ export function fairShare<T>(list: T[], max: number, group: (x: T) => string, on
 }
 
 /** The most of each part a company brief holds (company-brief.ts). A big site can give more; the rest is listed as dropped, never cut silently. */
+/** Pictures kept from a site: enough for a portfolio page, under the brief's limit of 40. */
+export const MAX_SITE_IMAGES = 24;
 export const LIMITS = { pages: 20, pageChars: 50_000, paragraphChars: 4000, sections: 60, paragraphs: 30, items: 40, people: 40, groupPeople: 60, groups: 20, contactSections: 10, hours: 14, socials: 10, roles: 40 } as const;
 
 /**
@@ -350,13 +352,44 @@ export function fitLimits(c: CompanyContentT, dropped: Set<string>): void {
   c.contact.socials = keep(c.contact.socials, LIMITS.socials, "social links", (s) => s.network);
 }
 
-/** Image addresses from the reader: kept for the record, never used until the owner says so (use: false). */
+/**
+ * Image addresses from the reader: kept for the record, never used until the owner says so (use: false; the interview asks).
+ * Each keeps the page it was on as its place and the heading above it in its note, so the build can put it back where it was.
+ */
 function images(snap: Pick<SiteSnapshot, "images">): CompanyContentT["images"] {
-  return (snap.images ?? []).filter((i) => /^https:\/\//.test(i.src)).slice(0, 12).map((i) => {
+  return (snap.images ?? []).filter((i) => /^https:\/\//.test(i.src)).slice(0, MAX_SITE_IMAGES).map((i) => {
     const small = /rs=w:(\d+)/.exec(i.src);
     const logo = /\.svg\b/i.test(i.src);
-    return { src: i.src.slice(0, 500), role: logo ? "logo" : "picture", use: false, note: logo ? "The logo file" : /\/stock\//.test(i.src) ? `A stock picture${small ? `, ${small[1]} px wide` : ""}` : "A picture from the site" };
+    const where = i.near ? `, under the heading "${i.near.slice(0, 100)}"` : "";
+    const note = logo ? "The logo file" : /\/stock\//.test(i.src) ? `A stock picture${small ? `, ${small[1]} px wide` : ""}${where}` : `A picture from the site${where}`;
+    return {
+      src: i.src.slice(0, 500), role: logo ? "logo" : "picture", use: false, note: note.slice(0, 200),
+      ...(i.alt ? { alt: i.alt.slice(0, 200) } : {}),
+      ...(i.page ? { place: i.page.slice(0, 60) } : {}),
+    };
   });
+}
+
+/**
+ * A picture from the site the owner can say yes to: not a logo, and not a website builder's stock picture (GoDaddy's /stock/
+ * library), whose licence belongs to that builder and does not come with the words.
+ */
+export const isOwnSitePicture = (i: { src: string; role?: string }) => (i.role ?? "picture") === "picture" && /^https:\/\//.test(i.src) && !/\.svg\b/i.test(i.src) && !/\/stock\//.test(i.src);
+
+/**
+ * The owner said yes to the pictures from their site: each is marked for use, with the file the build will find it at
+ * (/site/picture-01.webp, ...; the worker downloads it there before the build) and its page kept as its place.
+ */
+export function useSitePictures(content: CompanyContentT): CompanyContentT {
+  let n = 0;
+  return {
+    ...content,
+    images: content.images.map((i) => {
+      if (!isOwnSitePicture(i)) return i;
+      n += 1;
+      return { ...i, use: true, file: `/site/picture-${String(n).padStart(2, "0")}.webp` };
+    }),
+  };
 }
 
 /** The look from the onboarding inputs: Editorial, the brand color as an owner choice. */

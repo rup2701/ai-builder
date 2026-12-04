@@ -1,4 +1,4 @@
-import { importToCompanyBrief, type Consent } from "@/lib/builder/import-to-company-brief";
+import { importToCompanyBrief, isOwnSitePicture, useSitePictures, MAX_SITE_IMAGES, type Consent } from "@/lib/builder/import-to-company-brief";
 import type { ReadCompanyWebsite } from "@/lib/builder/read-website";
 import { validateCompanyBrief, type CompanyBriefT } from "@/lib/builder/company-brief";
 import { chooseDirection, describeDirection, directionForFont, fontsIn, iconStyleIn, linksIn, DEFAULT_DIRECTION } from "@/lib/builder/company-direction";
@@ -86,7 +86,13 @@ export function foundText(b: CompanyBriefT, pages: number): string {
 // ---- the short interview after the read ----
 
 /** The questions in order. visualConfirm comes only after Scout proposed a look; review always ends it. */
-export const STEPS: CompanyStep[] = ["about", "serves", "goal", "tone", "visual", "changes", "review"];
+export const STEPS: CompanyStep[] = ["about", "serves", "goal", "tone", "visual", "changes", "pictures", "review"];
+
+/** The step after this one: pictures is asked only when the read found some. */
+function stepAfter(step: CompanyStep, f: Facts): CompanyStep | undefined {
+  const next = STEPS[STEPS.indexOf(step) + 1];
+  return next === "pictures" && !f.pictures?.count ? stepAfter(next, f) : next;
+}
 const SKIP = /^(skip|no|none|nothing|nope|pass|not really|no thanks|n\/a|-)[\s.!]*$/i;
 const YESISH = /^(yes|yeah|yep|yup|correct|right|that'?s (right|it|correct)|exactly|spot on|sure|ok|okay|sounds good|looks good|perfect|great|love it|go ahead|save( it)?)\b/i;
 /**
@@ -101,7 +107,17 @@ const FILLER = /^(h+m+|u+m+|uh+|maybe( later)?|later|idk|dunno|what\??|why\??|\?
 const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 const unquote = (t: string) => t.trim().replace(/^["'“‘]+|["'”’]+$/g, "").replace(/[\s.]+$/, "").trim();
 
-type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; brand?: SiteBrand | null };
+/** pictures: how many pictures the read found (not logos), and a few of their names to say back. */
+type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; brand?: SiteBrand | null; pictures?: { count: number; names: string[] } };
+
+/** The pictures the read found, counted and named from their alt text, for the pictures question. */
+export function picturesFound(snap: unknown): { count: number; names: string[] } {
+  // The same pictures the brief keeps (the first MAX_SITE_IMAGES web addresses), so the count said is the count used.
+  const all = ((snap as { images?: { src: string; alt?: string }[] } | null)?.images ?? []).filter((i) => /^https:\/\//.test(i.src)).slice(0, MAX_SITE_IMAGES);
+  const images = all.filter((i) => isOwnSitePicture(i));
+  const names = [...new Set(images.map((i) => (i.alt ?? "").trim()).filter((a) => a.length >= 3 && a.length <= 60))].slice(0, 3);
+  return { count: images.length, names };
+}
 const SERIF_FONTS = ["Fraunces", "Newsreader", "Source Serif 4"];
 
 /**
@@ -136,15 +152,17 @@ function lookLine(a: CompanyAnswers): string {
 }
 
 /** The labelled summary the owner reviews before anything is saved. */
-function summary(name: string, a: CompanyAnswers): string {
-  const lines = [`Here's the brief for ${name}:`, "", `- What you do: ${a.vertical ?? "(not given)"}`];
+function summary(f: Facts, a: CompanyAnswers): string {
+  const lines = [`Here's the brief for ${f.name}:`, "", `- What you do: ${a.vertical ?? "(not given)"}`];
   if (a.serves?.length) lines.push(`- Your customers: ${list(a.serves)}`);
   lines.push(`- First step for visitors: ${GOAL_WORDS[a.visitor_goal ?? "email"]}`);
   lines.push(`- Tone and style: ${a.tone ?? "professional and approachable (my default)"}`);
   lines.push(`- Visual design: ${lookLine(a)}`);
   if (a.inspiration?.length) lines.push(`- Looks you admire: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "")))}`);
   if (a.changes) lines.push(`- Done differently: ${a.changes}`);
-  lines.push("", "Does this look right? Say yes to save it, or name the part to change: what you do, customers, first step, tone, visual design or done differently.");
+  const pics = f.pictures?.count ?? 0;
+  if (pics) lines.push(`- Pictures: ${a.pictures === "all" ? `the ${pics} from your current site, where they were` : "none from your current site for now"}`);
+  lines.push("", `Does this look right? Say yes to save it, or name the part to change: what you do, customers, first step, tone, visual design, done differently${pics ? " or pictures" : ""}.`);
   return lines.join("\n");
 }
 
@@ -171,9 +189,14 @@ export function question(step: CompanyStep, f: Facts, a: CompanyAnswers = {}): s
     case "visualConfirm":
       return `Here's what I'd suggest, ${a.directionWhy ?? "as a start"}: ${lookLine(a)}. Sounds good, or would you change anything?`;
     case "changes":
-      return "Last one: anything you'd like done differently from your current site? For example: \"add a light mode\", \"make it feel less corporate\", or \"put our case studies first\". Or say no.";
+      return `${f.pictures?.count ? "Anything" : "Last one: anything"} you'd like done differently from your current site? For example: "add a light mode", "make it feel less corporate", or "put our case studies first". Or say no.`;
+    case "pictures": {
+      const n = f.pictures?.count ?? 0;
+      const names = f.pictures?.names.length ? `, such as ${list(f.pictures.names)}` : "";
+      return `Last one: I found ${n} picture${n === 1 ? "" : "s"} on your site${names}. Shall I use them on the new site, in the same places? Say yes, or no to leave them out for now (you can add pictures later).`;
+    }
     case "review":
-      return summary(f.name, a);
+      return summary(f, a);
   }
 }
 
@@ -249,10 +272,12 @@ export function lookChange(saved: Record<string, unknown>, text: string, prior: 
   return v.ok ? { brief: v.brief, answers: next } : null;
 }
 
+const PICTURES_AGAIN = "Say yes to use the pictures from your site where they were, or no to leave them out for now.";
+
 /** Code reads the answer to a step: what to keep, or one plain line asking again. */
 export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: CompanyAnswers = {}): { ok: true; set: Partial<CompanyAnswers>; propose?: boolean } | { ok: false; again: string } {
   const text = raw.trim();
-  if (FILLER.test(text)) return { ok: false, again: step === "serves" ? "List a few kinds of customers, separated by commas, or say skip." : step === "goal" ? "Reply email, call or visit." : step === "about" ? `Please say in a sentence what ${f.name} does. It only steers the design.` : step === "review" ? "Say yes to save the brief, or name the part to change." : "Tell me in a few words, or say skip." };
+  if (FILLER.test(text)) return { ok: false, again: step === "serves" ? "List a few kinds of customers, separated by commas, or say skip." : step === "goal" ? "Reply email, call or visit." : step === "about" ? `Please say in a sentence what ${f.name} does. It only steers the design.` : step === "review" ? "Say yes to save the brief, or name the part to change." : step === "pictures" ? PICTURES_AGAIN : "Tell me in a few words, or say skip." };
   switch (step) {
     case "about": {
       if (f.kind && takesSuggestion(text)) return { ok: true, set: { vertical: f.kind } };
@@ -305,6 +330,11 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
       if (SKIP.test(text)) return { ok: true, set: {} };
       return { ok: true, set: { changes: text.slice(0, 400) } };
     }
+    case "pictures": {
+      if (SKIP.test(text) || /^(no|nope|don'?t|leave (them )?out)\b/i.test(text)) return { ok: true, set: { pictures: "none" } };
+      if (takesSuggestion(text) || /\b(use|keep|include) (them|those|all|the pictures|the photos|the images)\b/i.test(text)) return { ok: true, set: { pictures: "all" } };
+      return { ok: false, again: PICTURES_AGAIN };
+    }
     case "review":
       return takesSuggestion(text) ? { ok: true, set: {} } : { ok: false, again: "Say yes to save the brief, or name the part to change: what you do, customers, first step, tone, visual design or done differently." };
   }
@@ -330,15 +360,25 @@ export function understoodFrom(step: CompanyStep, text: string, set: Partial<Com
       return set.brand_color ? `${set.tone ? `Tone: ${set.tone}. ` : ""}Brand color: ${set.brand_color}, the one accent.` : null;
     case "visual":
     case "visualConfirm":
-      return `Look: ${lookLine(a)}.${a.fontNotes?.length ? ` ${a.fontNotes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ")}.` : ""}${a.inspiration?.length ? ` Sites you admire, for cues only: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "")))}.` : ""}`;
+      return lookUnderstood(a);
+    case "pictures":
+      return set.pictures === "all"
+        ? `Your ${f.pictures?.count ?? 0} pictures go on the new site, where they were on your current one.`
+        : "No pictures from your current site for now: those places are set in type, and you can add pictures later.";
     default:
       return null;
   }
 }
 
+/** The look as code read it, for What I understood. */
+function lookUnderstood(a: CompanyAnswers): string {
+  return `Look: ${lookLine(a)}.${a.fontNotes?.length ? ` ${a.fontNotes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ")}.` : ""}${a.inspiration?.length ? ` Sites you admire, for cues only: ${list(a.inspiration.map((u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "")))}.` : ""}`;
+}
+
 /** The part of the brief the owner names at the review, as the step that asks it again. */
 export function partNamed(text: string): CompanyStep | null {
   const t = text.toLowerCase();
+  if (/picture|photo|image/.test(t)) return "pictures";
   if (/visual|look|design|colou?r|font|icon|brand|inspiration|admire/.test(t)) return "visual";
   if (/tone|feel|sound|style/.test(t)) return "tone";
   if (/customer|audience|serve|client/.test(t)) return "serves";
@@ -406,7 +446,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
 
       const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; address?: string; phone?: string; email?: string };
       const snap = read0.snap as unknown as { emails?: string[]; phones?: string[] };
-      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null };
+      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null, pictures: picturesFound(read0.snap) };
       const step = read0.step ?? "about";
       const prior = read0.answers ?? {};
       // At the review, naming a part asks that question again; once answered, the review comes back.
@@ -428,7 +468,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
         return { state: s, usage: none };
       }
       const after = step === "visualConfirm" ? "visual" : step;
-      const next: CompanyStep | undefined = answers.revisit && step !== "review" ? "review" : STEPS[STEPS.indexOf(after) + 1];
+      const next: CompanyStep | undefined = answers.revisit && step !== "review" ? "review" : stepAfter(after, facts);
       if (next) {
         const { revisit: _revisit, ...kept } = answers;
         const nextAnswers = next === "review" ? kept : answers;
@@ -459,12 +499,15 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
         };
         const { siteName: _siteName, ...readerFacts } = factsRaw;
         let { brief } = importToCompanyBrief(read0.snap as never, consent, given, readerFacts);
+        // Pictures the owner said yes to: marked for use, each with the file the build finds it at, where it was on the old site.
+        if (answers.pictures === "all") brief = { ...brief, content: useSitePictures(brief.content) };
         // The direction code chose, and the owner's own words, as owner choices on top of the base look.
         const direction = answers.direction ?? chooseDirection({ visual: answers.visual, tone: answers.tone, vertical: answers.vertical }).direction;
         const choices = [...brief.look.owner_choices];
         if (answers.visual && !answers.keptSiteLook) choices.push({ part: "visual style", value: lookLine(answers), owner_words: answers.visual });
         if (answers.inspiration?.length) choices.push({ part: "looks admired", value: `cues only, never their words or layout: ${answers.inspiration.join(", ")}`, owner_words: answers.inspiration.join(", ") });
         if (answers.changes) choices.push({ part: "what to do differently", value: answers.changes, owner_words: answers.changes });
+        if (answers.pictures === "all") choices.push({ part: "pictures", value: "use the pictures from the current site (content.images with use: true), each on the page in its place and near the heading its note names", owner_words: "A yes to Scout's pictures question" });
         if (answers.keptSiteLook) choices.push({ part: "kept from the current site", value: lookLine(answers), owner_words: answers.visual ?? "Sounds good (Scout proposed keeping the current look)" });
         const v = validateCompanyBrief({ ...brief, look: { ...brief.look, direction, owner_choices: choices, ...(answers.fonts && Object.keys(answers.fonts).length ? { fonts: answers.fonts } : {}) } });
         if (!v.ok) throw new Error(v.error);

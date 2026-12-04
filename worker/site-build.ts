@@ -17,6 +17,7 @@ import { DONE_STAGE, SITE_STAGES, stageFromRunnerLine } from "../src/lib/builder
 import { notifyBuildEnd, notifyBuildStart, projectLink } from "../src/lib/notify";
 import { addressClaim, addressTakenText, isAddressTaken, siteAddress, type Claim } from "../src/lib/project-archive";
 import { saveBuildRecord } from "./build-record";
+import { companyPicturesWanted, fetchCompanyPictures, withoutPictures } from "../src/lib/builder/company-pictures";
 import { designBriefForBuild, type DesignBriefRecord } from "./design-brief";
 import { themeForBuild, type ThemeRecord } from "./theme-tokens";
 import type { ToolCall } from "../src/lib/agents/design-brief-writer";
@@ -276,7 +277,7 @@ export async function runSiteBuild(db: Db, job: Job, env: NodeJS.ProcessEnv = pr
     }
   };
   // Learning data (APP-15): what this build did, saved quietly at the end whether it went live or not.
-  const record: { startedAt: string; runDir?: string; summary?: unknown; url?: string; heroShot?: boolean; failedStage?: number; error?: string; live?: boolean; designBrief?: DesignBriefRecord; theme?: ThemeRecord } = { startedAt: new Date().toISOString() };
+  const record: { startedAt: string; runDir?: string; summary?: unknown; url?: string; heroShot?: boolean; failedStage?: number; error?: string; live?: boolean; designBrief?: DesignBriefRecord; theme?: ThemeRecord; pictures?: { saved: number; skipped: string[] } } = { startedAt: new Date().toISOString() };
   const stop = async (at: number, message: string): Promise<never> => {
     record.failedStage ??= at;
     record.error ??= message;
@@ -317,6 +318,22 @@ export async function runSiteBuild(db: Db, job: Job, env: NodeJS.ProcessEnv = pr
       if (record.theme.used) designArgs.push("--theme", path.relative(runner, record.theme.file!));
     } else {
       record.theme = { used: false, source: null, why: "only showcase sites have a Visual design", file: null, fingerprint: null, renderedAt: null };
+    }
+
+    // 1d. Company sites: the pictures the owner said yes to are downloaded (through the safe fetcher) to the paths the brief
+    // names, and the runner copies them into the site's public/. One that fails is set back to unused in the runner's brief, so
+    // the build never points at a missing file. A failure here never stops the build: it goes on without pictures.
+    if (pack.id === "company" && companyPicturesWanted(brief)) {
+      const publicDir = briefFile.replace(/\.json$/, ".public");
+      try {
+        const got = await fetchCompanyPictures(brief as never as { content: { images: { src: string; use: boolean; file?: string }[] } }, publicDir);
+        await writeFile(briefFile, JSON.stringify(got.brief, null, 2));
+        record.pictures = { saved: got.report.saved.length, skipped: got.report.skipped.map((s) => `${s.src.slice(0, 120)}: ${s.why}`) };
+        if (got.report.saved.length) designArgs.push("--public", path.relative(runner, publicDir));
+      } catch (e) {
+        await writeFile(briefFile, JSON.stringify(withoutPictures(brief), null, 2));
+        record.pictures = { saved: 0, skipped: [`all: ${e instanceof Error ? e.message : "failed"}`] };
+      }
     }
 
     // 2. Build: create runs the main build, the look pass and the independent checks.
