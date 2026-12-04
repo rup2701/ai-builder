@@ -307,7 +307,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
           ...(g.booking_url ? { booking_url: g.booking_url } : {}),
           ...(g.contact_email ? { contact_email: g.contact_email } : {}),
           goal_words: text.slice(0, 400),
-          goal_notes: [...g.notes, ...(g.unmatched ? [`I couldn't turn "${unquote(text).slice(0, 80)}" into a button I can make yet, so for now visitors will be invited to ${GOAL_WORDS[g.goal]}. I've kept your words in the brief.`] : [])],
+          goal_notes: [...g.notes, ...(g.unmatched ? [`I couldn't turn "${unquote(text).slice(0, 80)}" into a button I can make yet, so for now visitors will be invited to ${GOAL_WORDS[g.goal]}. I've kept your words in the brief and passed them to the Appnomics team as a request.`] : [])],
         },
       };
     }
@@ -509,7 +509,9 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
         const said = understoodFrom(step, text, parsed.set, nextAnswers, facts);
         const q = question(next, facts, nextAnswers);
         s = pushMsg(s, said ? { kind: "bot", text: `${said}\n\n${q}`, understood: said, question: q } : { kind: "bot", text: q });
-        return { state: s, usage: none };
+        // A way to get in touch Scout cannot make yet goes to the team as a request (the route files it).
+        const asked = step === "goal" && parsed.set.goal_notes?.some((n) => n.includes("passed them to the Appnomics team"));
+        return { state: s, usage: none, ...(asked ? { requests: [{ missing: "a way for visitors to get in touch", words: text.slice(0, 400) }] } : {}) };
       }
 
       // All asked: make the brief. Giving the link was the owner's word; an admin who said it is a private test gets a private brief.

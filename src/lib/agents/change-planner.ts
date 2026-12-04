@@ -28,6 +28,8 @@ export const ChangePlan = z.object({
   answer: z.string().trim().min(5).max(800).optional(),
   /** A plain sentence for the owner when the request is not something this can do. */
   decline: z.string().trim().min(5).max(500).optional(),
+  /** With a decline because the Builder cannot do it yet (not because it is already live): the missing feature in a few words. Code files it as a request. */
+  missing: z.string().trim().min(3).max(120).optional(),
 });
 export type ChangePlanT = z.infer<typeof ChangePlan>;
 
@@ -45,6 +47,7 @@ const TOOL: Tool = {
       dials: { type: "array", items: { type: "string" }, description: "Only for a substantial change. Two to four settings the owner can ask to turn up or down after seeing the preview, each as 'Name: value' in plain words, for example 'How faint the lines are: very faint' or 'Speed: a slow drift'. Leave out for small wording changes." },
       answer: { type: "string", description: "Only when the owner asked a question and did not ask for a change. One to four plain sentences that answer it. Nothing is changed." },
       decline: { type: "string", description: "Only when the request cannot be done as a change to the public page. One plain sentence." },
+      missing: { type: "string", description: "Only with decline, when the request needs something this builder cannot do yet (not when it is already live): the missing feature in a few plain words, for example 'member sign-in' or 'online payments for plans'." },
     },
   },
 };
@@ -71,7 +74,7 @@ Rules:
 - When a line of "changes" is about content shown above (a price, a headline, a plan name), use the real values from it, for example "Starter yearly price: $470.40 becomes $470". Work out amounts from the page content and the owner's rule. Never invent values, numbers or names that are in neither the request nor the page content above. If you cannot tell the real value, describe the change in words.
 - Never invent proof or content: no new numbers, prices, names, logos, quotes or claims. If the owner gives such content, use it exactly.
 - The owner can attach pictures. When the request says pictures are attached, they are already saved as files on the site and the developer can use them, so never decline, never ask for the file again and never say you cannot see or use it. Plan where the picture goes (for a hero picture: the right side of the top section, in a frame) and say in "changes" that the attached picture is used as given.
-- Only the public page can change here. If the request is about the owner's sign-in or sign-ups, the database, payments or anything outside the page, set "decline" to one plain sentence and leave the rest out.
+- Only the public page can change here. If the request is about the owner's sign-in or sign-ups, the database, payments or anything outside the page, set "decline" to one kind, plain sentence that says this needs to be built and is not something you can change on the page yet (never just "no"), set "missing" to the feature in a few words, and leave the rest out. Do not set "missing" when declining because the change is already live.
 - Set "size" to small when only text and figures shown on the page change (words, numbers, prices, labels), however many places they appear in. A price rule such as "round the yearly prices down" or "update the FAQ text" is small. Design, layout, color, spacing, behavior, or a new or removed section is substantial. Use substantial only when you cannot tell which.
 - "title" is at most eight plain words. Each line of "changes" is one result in plain words, at most 25 words. No code terms the owner did not use.
 - For a substantial change, also write "take" and "dials", as a designer who knows this page would. In "take", react to the idea first and kindly, then use what you know about the page (its sections, its content, the changes already live) to say whether it fits and what to watch for, and how your plan handles it. For example: "Nice idea. The hero already has a moving headline and a spinning cube, so I'll keep the graph faint and slow so it sits behind them." A caution always comes with the way around it: never turn a doable design idea down, and never ask the owner a question. "dials" are the two to four things the owner is most likely to want to adjust after the preview, with the value you chose. Leave both out for small wording changes, answers and declines.`;
@@ -222,7 +225,7 @@ export async function planChange(
     const p = parsed.data;
     // A plan is usable only if it answers, declines, or has a title, results and an instruction together.
     if (p.answer) return { plan: { answer: p.answer }, usage: r.usage };
-    if (p.decline) return { plan: { decline: p.decline }, usage: r.usage };
+    if (p.decline) return { plan: { decline: p.decline, ...(p.missing ? { missing: p.missing } : {}) }, usage: r.usage };
     if (!p.title || !p.changes?.length || !p.instruction) {
       console.error("change planner: reply is missing a title, results or instruction");
       return { plan: null, usage: r.usage };

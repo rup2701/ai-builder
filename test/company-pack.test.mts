@@ -370,7 +370,10 @@ await test("company flow: yes takes the suggestion, skip keeps the defaults, and
   // An answer with no way to get in touch in it is not refused: the suggestion is used, said back, and the interview moves on.
   const goal = await ai.turn(g, "whatever works");
   assert.equal(goal.state.company?.step, "tone");
-  assert.match(last(goal.state), /Visitors will be invited to email you\. I couldn't turn "whatever works" into a button I can make yet/);
+  assert.match(last(goal.state), /Visitors will be invited to email you\. I couldn't turn "whatever works" into a button I can make yet.*passed them to the Appnomics team as a request\./);
+  assert.deepEqual(goal.requests, [{ missing: "a way for visitors to get in touch", words: "whatever works" }], "the route files it for the team");
+  const yes = await ai.turn(g, "yes");
+  assert.equal(yes.requests, undefined, "a yes to the suggestion files nothing");
 });
 
 await test("company flow: booking a call and a form are understood, the link is asked once, and nothing is dropped", async () => {
