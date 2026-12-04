@@ -147,6 +147,19 @@ export function instructionFor(m: Pick<SiteChangeMsg, "instruction" | "feedback"
 }
 
 /**
+ * The "before" picture to show beside the "after": the live section with the same id; else the section in the same place on
+ * the page (the after picture's number), when the page has as many sections as before, so nothing was added or taken away
+ * above it. A company site's sections may have no id until a change gives one. A page change has no before.
+ */
+export function beforeFileFor(anchor: string, before: { ids?: string[]; count?: number } | null, after: { n?: number; count?: number } | null): string | null {
+  if (anchor.startsWith("/")) return null;
+  if (anchor === "top") return "top.jpg";
+  if (before?.ids?.includes(anchor)) return `${anchor}.jpg`;
+  if (after?.n && before?.count && after.count === before.count) return `section-${after.n}.jpg`;
+  return null;
+}
+
+/**
  * Which section the preview picture shows. A first change uses the agent's VIEW line. A revision stays where the change was,
  * unless the agent names another section or page on purpose: a missing line or "top" never moves it to the hero.
  */
@@ -463,7 +476,9 @@ export async function runSiteChange(db: Db, job: Job, env: NodeJS.ProcessEnv = p
     await beforeShot;
     const previewSec = secs(Date.now() - tPreview);
     // A page has no "before" picture: the live pictures are of the home page, and a new page is not there yet.
-    const before = anchor.startsWith("/") ? null : (await b64(path.join(beforeDir, `${anchor}.jpg`))) ?? (anchor === "top" ? await b64(path.join(beforeDir, "top.jpg")) : null);
+    const readJson = (f: string) => readFile(f, "utf8").then((t) => JSON.parse(t) as Record<string, unknown>, () => null);
+    const beforeFile = beforeFileFor(anchor, await readJson(path.join(beforeDir, "manifest.json")), okAfter ? await readJson(path.join(afterDir, "after.json")) : null);
+    const before = beforeFile ? await b64(path.join(beforeDir, beforeFile)) : null;
     const after = okAfter ? await b64(path.join(afterDir, "after.jpg")) : null;
     const log = [
       ...(before ? [{ at: new Date().toISOString(), event: "snapshot", which: "before", anchor, mime: "image/jpeg", b64: before }] : []),

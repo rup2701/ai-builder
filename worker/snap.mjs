@@ -1,6 +1,8 @@
 // Takes screenshots of a live site, for the before and after pictures in the chat.
-//   node worker/snap.mjs <appDir> <url> <outDir>            one JPEG per page section that has an id, plus top.jpg and manifest.json
-//   node worker/snap.mjs <appDir> <url> <outDir> <anchor>   one JPEG, after.jpg, of that section (or the top of the page)
+//   node worker/snap.mjs <appDir> <url> <outDir>            one JPEG per page section that has an id, one per section by its
+//                                                           number (section-1.jpg, ...), plus top.jpg and manifest.json
+//   node worker/snap.mjs <appDir> <url> <outDir> <anchor>   one JPEG, after.jpg, of that section (by id, or by data-block), and
+//                                                           after.json with its number; or the top of the page
 // Playwright comes from the built site's own folder (the one its end-to-end tests use), so the worker needs no extra install.
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -55,21 +57,38 @@ try {
       },
       [hide, id],
     );
-  const sectionShot = async (id, file) => {
+  const sectionShot = async (selector, file) => {
+    // The bars are hidden by the target's id; a section found another way gets a temporary one.
+    const id = await page.locator(selector).first().evaluate((el) => el.id || (el.id = "snap-target"));
     await bars(true, id);
     try {
       await page.waitForTimeout(80);
-      await page.locator(`[id="${id}"]`).first().screenshot({ ...shot, path: path.join(outDir, file) });
+      await page.locator(selector).first().screenshot({ ...shot, path: path.join(outDir, file) });
     } finally {
       await bars(false, id);
     }
   };
 
+  // The page's sections in order (a section inside another one is part of it), each numbered, so a section with no id (a
+  // company site marks them with data-block) can still be photographed, and a before and an after matched by position.
+  const count = await page.evaluate(() => {
+    const top = [...document.querySelectorAll("section")].filter((s) => !s.parentElement?.closest("section"));
+    top.forEach((s, i) => s.setAttribute("data-snap-n", String(i + 1)));
+    return top.length;
+  });
+  const numberOf = (selector) => page.locator(selector).first().evaluate((el) => Number((el.closest("[data-snap-n]") ?? el).getAttribute("data-snap-n") ?? 0));
+
   if (anchorArg) {
     const id = clean(anchorArg);
-    const found = id && id !== "top" && (await page.locator(`[id="${id}"]`).first().count());
-    if (found) await sectionShot(id, "after.jpg");
-    else await top("after.jpg");
+    // By id first; else a section marked data-block with that name (the first one), as company sites mark them.
+    const candidates = id && id !== "top" ? [`[id="${id}"]`, `[data-block="${id}"]`] : [];
+    let found = null;
+    for (const c of candidates) if (await page.locator(c).first().count()) { found = c; break; }
+    if (found) {
+      await sectionShot(found, "after.jpg");
+      // Where it sits among the page's sections, so the worker can find the same section in the before pictures.
+      fs.writeFileSync(path.join(outDir, "after.json"), JSON.stringify({ n: await numberOf(found).catch(() => 0), count }));
+    } else await top("after.jpg");
   } else {
     const ids = await page.$$eval("section[id]", (els) => els.map((e) => e.id).filter(Boolean));
     const saved = [];
@@ -77,14 +96,22 @@ try {
       const safe = clean(id);
       if (!safe) continue;
       try {
-        await sectionShot(safe, `${safe}.jpg`);
+        await sectionShot(`[id="${safe}"]`, `${safe}.jpg`);
         saved.push(safe);
       } catch {
         /* a section that cannot be photographed is simply left out */
       }
     }
+    // Every section also by its number: section-3.jpg is the third section of the page.
+    for (let n = 1; n <= count; n++) {
+      try {
+        await sectionShot(`[data-snap-n="${n}"]`, `section-${n}.jpg`);
+      } catch {
+        /* left out */
+      }
+    }
     await top("top.jpg");
-    fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify({ ids: saved }));
+    fs.writeFileSync(path.join(outDir, "manifest.json"), JSON.stringify({ ids: saved, count }));
   }
 } finally {
   await browser.close();

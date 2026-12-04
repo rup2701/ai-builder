@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { importToCompanyBrief, mapPages, tokens, useSitePictures } from "../src/lib/builder/import-to-company-brief";
+import { fitLengths, importToCompanyBrief, mapPages, tokens, useSitePictures } from "../src/lib/builder/import-to-company-brief";
 import { validateCompanyBrief } from "../src/lib/builder/company-brief";
 import { companyPicturesWanted, fetchCompanyPictures, withoutPictures } from "../src/lib/builder/company-pictures";
 import { makeCompanyInterviewer, linkIn, colorIn, picturesFound, COMPANY_ASK_LINK, COMPANY_NO_SITE } from "../src/lib/agents/company-interviewer";
@@ -134,6 +134,45 @@ await test("the name is the candidate that matches the site address; a hero that
   assert.ok(!c.intro.text.includes("From Napkin Sketch") && !c.intro.text.includes("to Launch in 12 Weeks"), "the heading's pieces are not kept as paragraphs too");
   // A hero that is the name still wins, as on Whitecube and Larkfield.
   assert.equal(mapPages(pages).content.name, "Larkfield Learning");
+});
+
+await test("a line too long to be a title never fails the brief: it becomes text, word for word (allisonbliss.com)", () => {
+  // A menu of services in an h3 (174 characters) used to become a card name and fail the whole brief at items.0.name.
+  const menu = "♦ Business & Marketing Services ♦ Social Media Management ♦ Publicity ♦ Websites ♦ Content ♦ Design ♦ Walks With Bliss ♦ More . . . Enterprise and Entrepreneurial Businesses.";
+  const banner = `Total marketing services for every kind of business, from the first plan to the last post, ${"with care and with patience, ".repeat(3)}every single day.`;
+  const store = { url: "https://larkfield.example/store/", text: [
+    "## Store", "Total Marketing Services. Total Bliss.",
+    `### ${menu}`, "Social Media Management and Publicity for small businesses.",
+    "### Company Profile | $27.99", "Answer a few questions and get a company profile.",
+    `## ${banner}`, "Everything you need to grow, in one place.",
+  ].join("\n") };
+  const { brief } = importToCompanyBrief({ ...snap, pages: [...pages, store] }, owner, { vertical: "marketing agency" });
+  const v = validateCompanyBrief(brief);
+  assert.ok(v.ok, v.ok ? "" : v.error);
+  const s = brief.content.sections.filter((x) => x.from === "/store/");
+  const all = s.flatMap((x) => [x.heading, ...x.text, ...(x.items ?? []).flatMap((i) => [i.name, ...i.text])]);
+  assert.ok(all.includes(menu), "the long line is kept, word for word");
+  assert.ok(all.includes(banner), "the long section heading is kept, word for word");
+  assert.ok(s.every((x) => (x.items ?? []).every((i) => i.name.length <= 120) && x.heading.length <= 160));
+  assert.ok(s.some((x) => x.items?.some((i) => i.name === "Company Profile | $27.99")), "a real card after it is still a card");
+});
+
+await test("long names elsewhere: a role becomes bio, a name too long and long hours are listed, never a failed brief", () => {
+  const { brief } = importToCompanyBrief(snap, owner, { vertical: "education services" });
+  const c = structuredClone(brief.content);
+  const long = "x".repeat(130);
+  c.team.people = [{ name: "Mira Holt", role: `Founder ${long}`, bio: ["Mira writes."], photo: null }, { name: long, role: null, bio: [], photo: null }];
+  c.contact.hours = ["Mon to Fri 9 to 5", long];
+  c.offerings.heading = "y".repeat(170);
+  const dropped = new Set<string>();
+  fitLengths(c, dropped);
+  assert.deepEqual(c.team.people.map((p) => p.name), ["Mira Holt"]);
+  assert.equal(c.team.people[0].role, null);
+  assert.equal(c.team.people[0].bio[0], `Founder ${long}`);
+  assert.deepEqual(c.contact.hours, ["Mon to Fri 9 to 5"]);
+  assert.equal(c.offerings.heading, null);
+  assert.equal(dropped.size, 3);
+  assert.ok(validateCompanyBrief({ ...brief, content: c }).ok);
 });
 
 await test("a big site fits the brief: every page keeps its share of 60 sections, in order, and the rest are listed as dropped", () => {
