@@ -367,8 +367,41 @@ await test("company flow: yes takes the suggestion, skip keeps the defaults, and
   const unclear = await ai.turn(b.state, "hmm");
   assert.equal((await ai.turn(unclear.state, "maybe later")).state.company?.step, "serves");
   const g = await answerAll(ai, b.state, ["skip"]);
+  // An answer with no way to get in touch in it is not refused: the suggestion is used, said back, and the interview moves on.
   const goal = await ai.turn(g, "whatever works");
-  assert.equal(last(goal.state), "Reply email, call or visit.");
+  assert.equal(goal.state.company?.step, "tone");
+  assert.match(last(goal.state), /Visitors will be invited to email you\. I couldn't turn "whatever works" into a button I can make yet.*passed them to the Appnomics team as a request\./);
+  assert.deepEqual(goal.requests, [{ missing: "a way for visitors to get in touch", words: "whatever works" }], "the route files it for the team");
+  const yes = await ai.turn(g, "yes");
+  assert.equal(yes.requests, undefined, "a yes to the suggestion files nothing");
+});
+
+await test("company flow: booking a call and a form are understood, the link is asked once, and nothing is dropped", async () => {
+  const ai = makeCompanyInterviewer(read);
+  const a = await ai.turn(start(), "larkfield.example");
+  const g = await answerAll(ai, a.state, ["yes", "skip"]);
+  // RP's own answer on the Creative Gray build.
+  const goal = await ai.turn(g, "book a consultation or a fill form");
+  assert.equal(goal.state.company?.step, "goalLink");
+  assert.match(last(goal.state), /Visitors will be invited to book a call with you \(your booking link to come.*\)\. They can also send you a message with a form on your contact page\..*Messages from the form come to your email\.\n\nWhat's your booking link\?/s);
+  const unclear = await ai.turn(goal.state, "it's on calendly");
+  assert.equal(unclear.state.company?.step, "goalLink", "no link in it: asked once more, with why");
+  assert.match(last(unclear.state), /starts with https:\/\//);
+  const linked = await ai.turn(unclear.state, "https://calendly.com/larkfield/intro");
+  assert.equal(linked.state.company?.step, "tone");
+  assert.match(last(linked.state), /^Your booking link: calendly\.com\/larkfield\/intro\. The main button opens it\./);
+  const s = await answerAll(ai, linked.state, ["skip", "not really", "sounds good", "no", "yes"]);
+  const brief = s.site?.brief as unknown as { onboarding: { visitor_goal: string; booking_url: string; contact_form: boolean }; look: { owner_choices: { part: string; owner_words: string }[] }; not_found: string[] };
+  assert.equal(brief.onboarding.visitor_goal, "book");
+  assert.equal(brief.onboarding.booking_url, "https://calendly.com/larkfield/intro");
+  assert.equal(brief.onboarding.contact_form, true);
+  assert.ok(brief.look.owner_choices.some((c) => c.part === "first step for visitors" && c.owner_words === "book a consultation or a fill form"));
+  assert.ok(!brief.not_found.includes("booking link"));
+  // Later: no link yet, the button goes to the contact page, and the brief lists it as not found.
+  const later = await answerAll(ai, goal.state, ["later", "skip", "not really", "sounds good", "no", "yes"]);
+  const b2 = later.site?.brief as unknown as { onboarding: { booking_url: string | null }; not_found: string[] };
+  assert.equal(b2.onboarding.booking_url, null);
+  assert.ok(b2.not_found.includes("booking link"));
 });
 
 await test("company flow: a missing link, no site, and a private test for admins only", async () => {

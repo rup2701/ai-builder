@@ -114,11 +114,24 @@ export type WorkspaceState = {
 };
 
 /** The company interview after the read (company-interviewer.ts). visualConfirm is asked only when Scout proposed a look. */
-export type CompanyStep = "about" | "serves" | "goal" | "tone" | "visual" | "visualConfirm" | "changes" | "pictures" | "review";
+/** goalLink is asked only when the owner wants visitors to book a call and no booking link is known yet. */
+export type CompanyStep = "about" | "serves" | "goal" | "goalLink" | "tone" | "visual" | "visualConfirm" | "changes" | "pictures" | "review";
 export type CompanyAnswers = {
   vertical?: string;
   serves?: string[];
-  visitor_goal?: "email" | "call" | "visit";
+  /** The main button (company-goal.ts). */
+  visitor_goal?: "email" | "call" | "visit" | "book" | "form";
+  /** The other ways to get in touch the owner named, offered on the contact page too. */
+  goal_also?: ("email" | "call" | "visit" | "book" | "form")[];
+  /** Where visitors book a call; null when the owner will add it later. */
+  booking_url?: string | null;
+  /** An email address the owner typed in an answer (their site gave none, or another one). */
+  contact_email?: string;
+  /** A form on the contact page that sends messages to the owner. */
+  contact_form?: boolean;
+  /** The owner's own words for the first step, and what Scout could not use, said back to them. */
+  goal_words?: string;
+  goal_notes?: string[];
   tone?: string;
   brand_color?: string;
   /** The owner's own words about the look (colors, fonts, icons), when they gave any. */

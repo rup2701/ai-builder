@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FIELD_TYPES, MAX_FIELDS } from "./site-form";
 
 /**
  * The company pack's brief (runner vertical-packs/company): the company's own words read from its site, and a few onboarding
@@ -23,7 +24,12 @@ export const ICON_STYLES = ["line", "filled", "photos", "illustrations", "type"]
 export const CompanyOnboarding = z.object({
   vertical: z.string().trim().min(2).max(160),
   serves: z.array(z.string().trim().min(1).max(80)).max(8).default([]),
-  visitor_goal: z.enum(["email", "call", "visit"]),
+  /** The main button: email, call, visit (the contact page), book (the booking link) or form (the form on the contact page). */
+  visitor_goal: z.enum(["email", "call", "visit", "book", "form"]),
+  /** Where visitors book a call, when the owner gave it (or the site linked a booking service). */
+  booking_url: https.nullable().default(null),
+  /** A contact form on the contact page, whose messages are sent to the owner. */
+  contact_form: z.boolean().default(false),
   tone: z.string().trim().min(2).max(80).default("professional and approachable"),
   tone_assumed: z.boolean().default(true),
   brand_color: hex.nullable().default(null),
@@ -91,6 +97,18 @@ export const CompanyContent = z.object({
     address: z.string().max(300).nullable(),
     hours: z.array(z.string().max(120)).max(14),
     socials: z.array(z.object({ network: z.string().max(30), url: https })).max(10),
+    /** The contact form of the current site (site-form.ts): its fields in the site's own words. The new site posts it to the Builder. */
+    form: z.object({
+      fields: z.array(z.object({
+        name: z.string().regex(/^[a-z0-9_]{1,48}$/),
+        label: z.string().trim().min(1).max(80),
+        type: z.enum(FIELD_TYPES),
+        required: z.boolean(),
+        options: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+      })).min(1).max(MAX_FIELDS),
+      submit: z.string().max(40).nullable(),
+      page: z.string().max(200),
+    }).nullable().optional(),
   }),
   proof: z.object({ results: z.array(text).max(20), clients: z.array(text).max(40), quotes: z.array(z.object({ quote: text, author: z.string().max(120).nullable() })).max(20) }),
   images: z.array(z.object({

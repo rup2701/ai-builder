@@ -8,6 +8,7 @@ import { getUser } from "@/lib/session";
 import { loadProject, statusFor, titleFor } from "@/lib/projects";
 import { getInterviewer, getSiteInterviewer } from "@/lib/agents/interviewer";
 import { saveBriefForRunner } from "@/lib/builder/site-files";
+import { fileFeatureRequest } from "@/lib/feature-requests";
 import { logUsage } from "@/lib/usage";
 import { keepDraftBrief } from "@/lib/build-records";
 import type { WorkspaceState } from "@/lib/workspace/types";
@@ -40,6 +41,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const interviewer = site ? getSiteInterviewer() : getInterviewer();
   if (!interviewer) return NextResponse.json({ error: "The website interview needs the model key (ANTHROPIC_API_KEY)." }, { status: 503 });
   const result = await interviewer.turn(prev, body.data.text, { userEmail: user.email ?? undefined, isAdmin: allowedEmails().includes((user.email ?? "").toLowerCase()) });
+  // Something the owner asked for that the Builder cannot do yet: filed for the team (Scout has already told the owner).
+  for (const r of result.requests ?? []) {
+    const siteName = ((result.state.company?.facts ?? {}) as { siteName?: string; name?: string }).siteName ?? p.title ?? "a company site";
+    await fileFeatureRequest({ projectId: p.id, userId: user.id, ownerEmail: user.email ?? null, siteName, missing: r.missing, words: r.words, where: "interview" });
+  }
   // Scout's first draft of the brief is kept for the build record (APP-15); the owner never sees it.
   let state = site ? keepDraftBrief(prev, result.state) : result.state;
   if (site && state.site?.brief && JSON.stringify(state.site.brief) !== JSON.stringify(prev.site?.brief)) {

@@ -11,6 +11,10 @@ const err = await planChange(async () => { throw new Error("down"); }, "x", ctx)
 assert.equal(err.plan, null); assert.equal(err.usage, null);
 const dec = await planChange(async () => ({ input: { decline: "Sign-in cannot be changed here." }, usage: u }), "x", ctx);
 assert.equal(dec.plan?.decline, "Sign-in cannot be changed here.");
+assert.equal(dec.plan?.missing, undefined, "a decline with no missing feature files nothing");
+// Something the Builder cannot do yet: the planner names it, so the route files a request and tells the owner.
+const gap = await planChange(async (req) => { assert.match(req.system, /set "missing" to the feature in a few words/); return { input: { decline: "Member sign-in needs to be built; it is not something I can change on the page yet.", missing: "member sign-in" }, usage: u }; }, "x", ctx);
+assert.deepEqual(gap.plan, { decline: "Member sign-in needs to be built; it is not something I can change on the page yet.", missing: "member sign-in" });
 console.log("change-planner ok");
 const sm = await planChange(async () => ({ input: { title: "New headline text", changes: ["Hero headline now reads Stop writing parsers"], instruction: "Change the hero headline text to Stop writing parsers.", size: "small" }, usage: u }), "x", ctx);
 assert.equal(sm.plan?.size, "small");

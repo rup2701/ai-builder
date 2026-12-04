@@ -203,3 +203,48 @@ export const tableRequests = pgTable(
   },
   (t) => [index("table_requests_project_idx").on(t.projectId, t.createdAt)],
 );
+
+/**
+ * Messages from the contact form on a company (or consulting) site. The site posts to /api/contact/<project id>; the message
+ * is saved first and then emailed to the owner, so a failed email never loses one.
+ */
+export const contactMessages = pgTable(
+  "contact_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    /** The form's fields in order, each with the label the visitor saw and what they typed. */
+    fields: jsonb("fields").$type<{ label: string; value: string }[]>().notNull(),
+    /** The sender's email, so the owner can reply. */
+    email: text("email").notNull(),
+    emailed: boolean("emailed").notNull().default(false),
+    /** A one-way hash of the visitor's address, only to limit how many messages one person can send. */
+    ipHash: text("ip_hash"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("contact_messages_project_idx").on(t.projectId, t.createdAt)],
+);
+
+/**
+ * Something an owner asked for that the Builder cannot do yet (src/lib/feature-requests.ts). Scout tells the owner it is passed
+ * on; the row is kept here and emailed to the admin, with the owner's words.
+ */
+export const featureRequests = pgTable(
+  "feature_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    /** The missing feature in a few plain words, as Scout named it. */
+    missing: text("missing").notNull(),
+    /** The owner's own words. */
+    words: text("words").notNull(),
+    /** change (after launch) or interview. */
+    source: text("source").notNull(),
+    /** new, planned or done: for whoever reads the list. */
+    status: text("status").notNull().default("new"),
+    emailed: boolean("emailed").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("feature_requests_created_idx").on(t.createdAt)],
+);

@@ -83,7 +83,8 @@ export function initialState(idea?: string): WorkspaceState {
 }
 
 export type TurnUsage = { model: string; inputTokens: number; outputTokens: number; costUsd: number };
-export type TurnResult = { state: WorkspaceState; action?: "build"; usage?: TurnUsage };
+/** requests: things the owner asked for that the Builder cannot do yet, for the route to file (src/lib/feature-requests.ts). */
+export type TurnResult = { state: WorkspaceState; action?: "build"; usage?: TurnUsage; requests?: { missing: string; words: string }[] };
 
 /** One user message during idle, intake or summary (and "start over" after a build). */
 export function intakeTurn(prev: WorkspaceState, raw: string): TurnResult {
