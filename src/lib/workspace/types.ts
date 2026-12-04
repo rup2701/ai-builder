@@ -114,7 +114,7 @@ export type WorkspaceState = {
 };
 
 /** The company interview after the read (company-interviewer.ts). visualConfirm is asked only when Scout proposed a look. */
-export type CompanyStep = "about" | "serves" | "goal" | "tone" | "visual" | "visualConfirm" | "changes" | "review";
+export type CompanyStep = "about" | "serves" | "goal" | "tone" | "visual" | "visualConfirm" | "changes" | "pictures" | "review";
 export type CompanyAnswers = {
   vertical?: string;
   serves?: string[];
@@ -138,6 +138,8 @@ export type CompanyAnswers = {
   directionWhy?: string;
   /** What the owner wants done differently from their current site, in their words. */
   changes?: string;
+  /** Whether the pictures found on the current site go on the new one, where they were. Asked only when the read found some. */
+  pictures?: "all" | "none";
   /** A part named at the review: after it is answered again, the review comes back. */
   revisit?: boolean;
 };

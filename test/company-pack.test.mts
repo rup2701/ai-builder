@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { importToCompanyBrief, mapPages, tokens } from "../src/lib/builder/import-to-company-brief";
+import { mkdtemp, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { importToCompanyBrief, mapPages, tokens, useSitePictures } from "../src/lib/builder/import-to-company-brief";
 import { validateCompanyBrief } from "../src/lib/builder/company-brief";
-import { makeCompanyInterviewer, linkIn, colorIn, COMPANY_ASK_LINK, COMPANY_NO_SITE } from "../src/lib/agents/company-interviewer";
+import { companyPicturesWanted, fetchCompanyPictures, withoutPictures } from "../src/lib/builder/company-pictures";
+import { makeCompanyInterviewer, linkIn, colorIn, picturesFound, COMPANY_ASK_LINK, COMPANY_NO_SITE } from "../src/lib/agents/company-interviewer";
 import type { CompanyRead } from "../src/lib/builder/read-website";
 import { briefCard, companyCard, isCompany, normalizePack } from "../src/lib/builder/site-brief";
-import { extractPage, planSubpages } from "../src/lib/builder/site-extract";
+import { extractPage, originalImage, planSubpages } from "../src/lib/builder/site-extract";
 import { checklist, companyReadyText, packFor } from "../worker/site-build";
 import { initialState } from "../src/lib/workspace/state";
 import type { WorkspaceState } from "../src/lib/workspace/types";
@@ -531,6 +535,97 @@ await test("fonts the owner names win: in the visual answer, after a proposal, a
   assert.match(last(after.state), /^Look: Editorial: Fraunces headlines with Inter text, your color #2d6a4f.*Your brief is updated/s);
   // Anything that is not a look change gets a pointer, not a dead end.
   assert.match(last((await ai.turn(saved, "what happens now?")).state), /Until you build, I can still change the look/);
+});
+
+// ---- pictures from the site: read with their place, asked about, downloaded for the build ----
+await test("the reader takes a resizer's original file, and keeps the page and heading each picture sat under", () => {
+  assert.equal(originalImage("https://studio.example/_next/image?url=%2F_next%2Fstatic%2Fmedia%2Fezlinks.1420.webp&w=1920&q=75"), "https://studio.example/_next/static/media/ezlinks.1420.webp");
+  assert.equal(originalImage("https://studio.example/_vercel/image?url=https%3A%2F%2Fcdn.example%2Fa.jpg&w=640"), "https://cdn.example/a.jpg");
+  assert.equal(originalImage("https://img.example.com/a.jpg"), "https://img.example.com/a.jpg");
+  const html = `<html><body><h2>Our Work</h2><img alt="EZLinks Deep Linking Platform" width="800" src="/_next/image?url=%2F_next%2Fstatic%2Fmedia%2Fezlinks.webp&amp;w=1920&amp;q=75"><h3>FinFare</h3><img alt="FinFare" src="https://studio.example/finfare.jpg"></body></html>`;
+  const imgs = extractPage(html, "https://studio.example/work").images;
+  assert.deepEqual(imgs, [
+    { src: "https://studio.example/_next/static/media/ezlinks.webp", alt: "EZLinks Deep Linking Platform", page: "/work", near: "Our Work" },
+    { src: "https://studio.example/finfare.jpg", alt: "FinFare", page: "/work", near: "FinFare" },
+  ]);
+});
+
+const picSnap = { ...snap, images: [
+  { src: "https://studio.example/ezlinks.webp", alt: "EZLinks Deep Linking Platform", page: "/", near: "Our Work" },
+  { src: "https://studio.example/finfare.webp", alt: "FinFare", page: "/work" },
+  { src: "https://img.example/stock/1/:/rs=w:365,h:365", alt: "" },
+  { src: "https://studio.example/logo.svg", alt: "" },
+] };
+const readPics = async (): Promise<CompanyRead> => ({ snap: picSnap as never, facts: { name: "Larkfield", kind: "reading programmes" }, costUsd: 0, inputTokens: 0, outputTokens: 0 });
+
+await test("the brief keeps each picture's page as its place and its heading in the note; none is used until the owner says yes", () => {
+  const { brief } = importToCompanyBrief(picSnap as never, owner, { vertical: "studio" });
+  const ez = brief.content.images.find((i) => i.src.endsWith("ezlinks.webp"))!;
+  assert.equal(ez.place, "/");
+  assert.equal(ez.alt, "EZLinks Deep Linking Platform");
+  assert.match(ez.note ?? "", /under the heading "Our Work"/);
+  assert.ok(brief.content.images.every((i) => !i.use));
+  const used = useSitePictures(brief.content).images;
+  assert.deepEqual(used.filter((i) => i.use).map((i) => i.file), ["/site/picture-01.webp", "/site/picture-02.webp"], "own pictures only: not the stock picture, not the logo");
+  assert.ok(validateCompanyBrief({ ...brief, content: { ...brief.content, images: used } }).ok);
+  assert.deepEqual(picturesFound(picSnap), { count: 2, names: ["EZLinks Deep Linking Platform", "FinFare"] });
+});
+
+await test("company flow: the pictures question comes last when the read found pictures, and a yes puts them in the brief", async () => {
+  const ai = makeCompanyInterviewer(readPics);
+  const a = await ai.turn(start(), "https://larkfield.example");
+  let s = await answerAll(ai, a.state, ["yes", "skip", "email", "skip", "not really", "sounds good", "no"]);
+  assert.match(last(s), /Last one: I found 2 pictures on your site, such as EZLinks Deep Linking Platform and FinFare\. Shall I use them/);
+  assert.doesNotMatch(s.msgs.map((m) => (m as { text?: string }).text ?? "").join("\n"), /Last one: anything/, "the changes question is not called the last one");
+  s = (await ai.turn(s, "hmm")).state;
+  assert.match(last(s), /Say yes to use the pictures/);
+  s = (await ai.turn(s, "yes please")).state;
+  assert.match(last(s), /Your 2 pictures go on the new site, where they were/);
+  assert.match(last(s), /- Pictures: the 2 from your current site, where they were/);
+  assert.match(last(s), /done differently or pictures\./);
+  // Named at the review, the question comes back; a no takes them out.
+  s = (await ai.turn(s, "change the pictures")).state;
+  assert.match(last(s), /Shall I use them/);
+  s = (await ai.turn(s, "no")).state;
+  assert.match(last(s), /- Pictures: none from your current site for now/);
+  s = (await ai.turn(s, "pictures")).state;
+  s = (await ai.turn(s, "yes")).state;
+  s = (await ai.turn(s, "yes")).state;
+  const brief = s.site?.brief as unknown as { content: { images: { use: boolean; file?: string }[] }; look: { owner_choices: { part: string }[] } };
+  assert.equal(brief.content.images.filter((i) => i.use).length, 2);
+  assert.ok(brief.look.owner_choices.some((c) => c.part === "pictures"));
+});
+
+await test("company flow: no pictures found, no pictures question", async () => {
+  const ai = makeCompanyInterviewer(read);
+  const a = await ai.turn(start(), "https://larkfield.example");
+  const s = await answerAll(ai, a.state, ["yes", "skip", "email", "skip", "not really", "sounds good"]);
+  assert.match(last(s), /Last one: anything you'd like done differently/);
+  const r = await answerAll(ai, s, ["no"]);
+  assert.match(last(r), /Here's the brief/);
+  assert.doesNotMatch(last(r), /Pictures/);
+});
+
+await test("pictures for the build: downloaded to their paths; one that fails, or a path outside site/, is set back to unused", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "company-pics-"));
+  const brief = { content: { images: [
+    { src: "https://studio.example/a.webp", use: true, file: "/site/picture-01.webp" },
+    { src: "https://studio.example/broken.webp", use: true, file: "/site/picture-02.webp", note: "A picture from the site" },
+    { src: "https://studio.example/c.webp", use: true, file: "/../../etc/x.webp" },
+    { src: "https://studio.example/d.webp", use: false },
+  ] } };
+  assert.ok(companyPicturesWanted(brief));
+  const got = await fetchCompanyPictures(brief, dir, {
+    fetchImage: async (u: string) => { if (u.includes("broken")) throw new Error("I could not download that picture."); return { url: u, bytes: Buffer.from(u) }; },
+    convert: async (b: Buffer) => ({ bytes: b }),
+  });
+  assert.equal(await readFile(path.join(dir, "site", "picture-01.webp"), "utf8"), "https://studio.example/a.webp");
+  assert.deepEqual(got.report.saved, ["/site/picture-01.webp"]);
+  assert.deepEqual(got.brief.content.images.map((i) => i.use), [true, false, false, false]);
+  assert.match(got.brief.content.images[1].note ?? "", /not used: it could not be downloaded/);
+  assert.equal(got.brief.content.images[1].file, undefined);
+  assert.equal(got.report.skipped.length, 2);
+  assert.ok(!companyPicturesWanted(withoutPictures(brief)));
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
