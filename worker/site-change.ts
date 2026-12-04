@@ -164,6 +164,40 @@ export function beforeFileFor(anchor: string, before: { ids?: string[]; count?: 
   return null;
 }
 
+export type BeforeShots = { ids?: string[]; count?: number; prints?: string[] };
+export type AfterShots = { n?: number; count?: number; prints?: string[] };
+export type PreviewPick = { after: string | null; before: string | null; touched?: number; noDifference?: boolean };
+
+/**
+ * Which pictures the preview shows, chosen by code from what really changed. Each section of the home page has a fingerprint
+ * of its look, before (the live site) and after (the preview). The agent's VIEW line is a hint: when its section changed, it is
+ * shown; when it did not (a change across the whole site names no section, and "top" is the hero), the first section that did
+ * change is shown instead; when none did, no pictures, rather than a before and after that look the same. `touched` is how many
+ * sections changed. Without fingerprints, or when sections were added or taken away (they no longer line up), the VIEW line
+ * decides, as before. A page change ("/about") is not on the home page and keeps its own picture.
+ */
+export function pickPreview(anchor: string, before: BeforeShots | null, after: AfterShots | null): PreviewPick {
+  if (!after) return { after: null, before: null };
+  if (anchor.startsWith("/")) return { after: "after.jpg", before: null };
+  const asBefore = { after: "after.jpg", before: beforeFileFor(anchor, before, after) };
+  const a = after.prints, b = before?.prints;
+  if (!a?.length || !b?.length || a.length !== b.length || after.count !== before?.count) return asBefore;
+  const changed = a.map((p, i) => (p === b[i] ? 0 : i + 1)).filter(Boolean);
+  if (!changed.length) return { after: null, before: null, noDifference: true };
+  // The section the agent named, by its number on the page; "top" is the first one.
+  const named = anchor === "top" ? 1 : after.n;
+  if (named && changed.includes(named)) return { ...asBefore, touched: changed.length };
+  const n = changed[0];
+  return { after: `section-${n}.jpg`, before: `section-${n}.jpg`, touched: changed.length };
+}
+
+/** The line on the preview card that says what the pictures show, when that is not simply the section the change was for. */
+export function previewNote(pick: PreviewPick): string | undefined {
+  if (pick.noDifference) return "I could not see a difference on your home page, so there is no picture. The change passed its checks; it may be on another page or too small to show.";
+  if (pick.touched && pick.touched > 1) return `This change shows in ${pick.touched} sections of your home page. Here is one of them.`;
+  return undefined;
+}
+
 /**
  * Which section the preview picture shows. A first change uses the agent's VIEW line. A revision stays where the change was,
  * unless the agent names another section or page on purpose: a missing line or "top" never moves it to the hero.
@@ -197,10 +231,10 @@ export async function failSiteChangeMsg(db: Db, job: Job, message: string) {
 const run = (cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) => runProcess(cmd, args, { cwd, env });
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-async function snap(appDir: string, url: string, outDir: string, anchor: string | undefined, env: NodeJS.ProcessEnv): Promise<boolean> {
+async function snap(appDir: string, url: string, outDir: string, anchor: string | undefined, env: NodeJS.ProcessEnv, beforeManifest?: string): Promise<boolean> {
   const script = path.join(env.WORKER_DIR ?? path.join(process.cwd(), "worker"), "snap.mjs");
   if (!existsSync(script)) return false;
-  const r = await run("node", [script, appDir, url, outDir, ...(anchor ? [anchor] : [])], appDir, env);
+  const r = await run("node", [script, appDir, url, outDir, ...(anchor ? [anchor] : []), ...(anchor && beforeManifest ? [beforeManifest] : [])], appDir, env);
   return r.code === 0;
 }
 
@@ -208,7 +242,7 @@ async function snap(appDir: string, url: string, outDir: string, anchor: string 
  * The changed site, before it is live: start the built site on a spare port with a clean environment (no tokens, no keys),
  * photograph the section, and stop it. The site was just built by the runner's checks, so `next start` has what it needs.
  */
-async function previewSnap(appDir: string, outDir: string, anchor: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+async function previewSnap(appDir: string, outDir: string, anchor: string, env: NodeJS.ProcessEnv, beforeManifest?: string): Promise<boolean> {
   const next = path.join(appDir, "node_modules", "next", "dist", "bin", "next");
   if (!existsSync(next)) return false;
   const port = 3200 + Math.floor(Math.random() * 600);
@@ -224,7 +258,7 @@ async function previewSnap(appDir: string, outDir: string, anchor: string, env: 
     }
     // A whole page (anchor "/about") is photographed at its own address, from the top.
     const isPage = anchor.startsWith("/");
-    return up ? await snap(appDir, isPage ? `${url}${anchor}` : url, outDir, isPage ? "top" : anchor, env) : false;
+    return up ? await snap(appDir, isPage ? `${url}${anchor}` : url, outDir, isPage ? "top" : anchor, env, isPage ? undefined : beforeManifest) : false;
   } finally {
     try {
       if (child.pid) process.kill(-child.pid, "SIGKILL");
@@ -477,14 +511,23 @@ export async function runSiteChange(db: Db, job: Job, env: NodeJS.ProcessEnv = p
     const anchor = previewAnchor(final.anchor, msg.anchor, isRevision);
     const afterDir = path.join(tmp, "after");
     const tPreview = Date.now();
-    const okAfter = wantPictures ? await previewSnap(appDir, afterDir, anchor, cleanEnv).catch(() => false) : false;
+    // The live pictures first (long done by now, as the agent takes minutes): their fingerprints tell the preview which sections changed.
     await beforeShot;
+    const beforeManifest = path.join(beforeDir, "manifest.json");
+    const okAfter = wantPictures ? await previewSnap(appDir, afterDir, anchor, cleanEnv, beforeManifest).catch(() => false) : false;
     const previewSec = secs(Date.now() - tPreview);
     // A page has no "before" picture: the live pictures are of the home page, and a new page is not there yet.
     const readJson = (f: string) => readFile(f, "utf8").then((t) => JSON.parse(t) as Record<string, unknown>, () => null);
-    const beforeFile = beforeFileFor(anchor, await readJson(path.join(beforeDir, "manifest.json")), okAfter ? await readJson(path.join(afterDir, "after.json")) : null);
-    const before = beforeFile ? await b64(path.join(beforeDir, beforeFile)) : null;
-    const after = okAfter ? await b64(path.join(afterDir, "after.jpg")) : null;
+    const beforeShots = (await readJson(beforeManifest)) as BeforeShots | null;
+    const afterShots = okAfter ? (((await readJson(path.join(afterDir, "after.json"))) ?? {}) as AfterShots) : null;
+    let pick = pickPreview(anchor, beforeShots, afterShots);
+    let after = pick.after ? await b64(path.join(afterDir, pick.after)) : null;
+    // A section picture that could not be taken: back to the agent's section, as before.
+    if (!after && pick.after && pick.after !== "after.jpg") {
+      pick = { after: "after.jpg", before: beforeFileFor(anchor, beforeShots, afterShots) };
+      after = await b64(path.join(afterDir, "after.jpg"));
+    }
+    const before = after && pick.before ? await b64(path.join(beforeDir, pick.before)) : null;
     const log = [
       ...(before ? [{ at: new Date().toISOString(), event: "snapshot", which: "before", anchor, mime: "image/jpeg", b64: before }] : []),
       ...(after ? [{ at: new Date().toISOString(), event: "snapshot", which: "after", anchor, mime: "image/jpeg", b64: after }] : []),
@@ -495,7 +538,7 @@ export async function runSiteChange(db: Db, job: Job, env: NodeJS.ProcessEnv = p
       action: undefined,
       baseHead,
       feedback: undefined,
-      note: after || !wantPictures ? undefined : "I could not make a preview picture, but the change passed its checks.",
+      note: previewNote(pick) ?? (after || !wantPictures ? undefined : "I could not make a preview picture, but the change passed its checks."),
       summary: ownerSummary(said, msg.changes, files, isRevision ? (msg.lastFeedback ?? msg.feedback) : undefined),
       snaps: { before: Boolean(before), after: Boolean(after) },
       snapJobId: log.length ? job.id : undefined,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { changeLimit, changesUsed, cleanInstruction, isMaking, isOpen, mergeWorkerUpdates, needsAnswer, siteIsLive, changeMsgs, MAX_REVISIONS } from "../src/lib/builder/site-change";
-import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, previewAnchor, repairInstruction, beforeFileFor } from "../worker/site-change";
+import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, previewAnchor, repairInstruction, beforeFileFor, pickPreview, previewNote } from "../worker/site-change";
 import { initialState } from "../src/lib/workspace/state";
 import type { WorkspaceState } from "../src/lib/workspace/types";
 
@@ -146,6 +146,28 @@ test("the before picture: by id, else the section in the same place when the pag
   assert.equal(beforeFileFor("top", null, null), "top.jpg");
   assert.equal(beforeFileFor("/about", { ids: ["about"], count: 3 }, null), null);
   assert.equal(beforeFileFor("contact", null, { n: 2, count: 4 }), null);
+});
+test("the preview shows a section the change really touched", () => {
+  const before = { ids: ["hero", "work", "contact"], count: 3, prints: ["a", "b", "c"] };
+  // Every picture across the site changed; the agent said top, but the hero (a background picture) looks the same.
+  assert.deepEqual(pickPreview("top", before, { n: 0, count: 3, prints: ["a", "B", "C"] }), { after: "section-2.jpg", before: "section-2.jpg", touched: 2 });
+  // The agent's own section changed: it is shown, and the card can say how many others did.
+  assert.deepEqual(pickPreview("contact", before, { n: 3, count: 3, prints: ["a", "B", "C"] }), { after: "after.jpg", before: "contact.jpg", touched: 2 });
+  assert.deepEqual(pickPreview("top", before, { n: 0, count: 3, prints: ["A", "b", "c"] }), { after: "after.jpg", before: "top.jpg", touched: 1 });
+  // Nothing on the home page looks different: no pictures rather than two that look the same.
+  assert.deepEqual(pickPreview("work", before, { n: 2, count: 3, prints: ["a", "b", "c"] }), { after: null, before: null, noDifference: true });
+});
+test("the preview falls back to the agent's section when sections cannot be compared", () => {
+  const before = { ids: ["hero"], count: 3, prints: ["a", "b", "c"] };
+  assert.deepEqual(pickPreview("contact", before, { n: 4, count: 4, prints: ["a", "b", "x", "c"] }), { after: "after.jpg", before: null }, "a section was added");
+  assert.deepEqual(pickPreview("hero", { ids: ["hero"], count: 3 }, { n: 1, count: 3, prints: ["a", "b", "c"] }), { after: "after.jpg", before: "hero.jpg" }, "a live picture from before fingerprints");
+  assert.deepEqual(pickPreview("/about", before, { n: 0, count: 2, prints: ["p", "q"] }), { after: "after.jpg", before: null }, "a page keeps its own picture");
+  assert.deepEqual(pickPreview("hero", before, null), { after: null, before: null }, "no preview picture");
+});
+test("the preview card says when a change shows in several sections, or nowhere on the home page", () => {
+  assert.equal(previewNote({ after: "section-2.jpg", before: "section-2.jpg", touched: 6 }), "This change shows in 6 sections of your home page. Here is one of them.");
+  assert.equal(previewNote({ after: "after.jpg", before: "contact.jpg", touched: 1 }), undefined);
+  assert.match(previewNote({ after: null, before: null, noDifference: true }) ?? "", /could not see a difference on your home page/);
 });
 test("the preview of a revision stays on the section the change was in", () => {
   assert.equal(previewAnchor("top", "our-story", true), "our-story", "a missing or top VIEW line never jumps to the hero");
