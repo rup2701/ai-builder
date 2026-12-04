@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 import { ImportError, safeFetchHtml, type FetchDeps } from "./safe-fetch";
 import { siteBrand, type SiteBrand } from "./site-brand";
 import { readShapes, type PageShape } from "./site-shapes";
+import { readContactForm, type SiteForm } from "./site-form";
 
 /**
  * Turns pages of an existing website into plain facts. Nothing here calls a model.
@@ -49,6 +50,8 @@ export type SiteSnapshot = {
   linksSeen: { href: string; text: string; read: boolean; why?: string }[];
   /** True when a page has an email box to sign up (a newsletter), seen before forms are stripped for reading. */
   signup: boolean;
+  /** The site's contact form (site-form.ts), from the contact page when it has one, so the new site can offer the same form. */
+  contactForm?: SiteForm | null;
   /** The site's own fonts and colors, read from the home page's CSS (site-brand.ts), or null when the site states none. */
   brand?: SiteBrand | null;
 };
@@ -75,7 +78,7 @@ const SUBPAGE = /menu|about|story|contact|hours|location|visit|find-us|services|
 const ACTION = /order|reserv|book|menu|catering|call us|get directions|appointment|buy|purchase|commission|enquir|inquir|subscribe/i;
 const BUSINESS_TYPES = /(LocalBusiness|Restaurant|CafeOrCoffeeShop|Bakery|BarOrPub|FoodEstablishment|Store|HealthAndBeautyBusiness|Organization|ProfessionalService)/;
 
-type Page = { signup: boolean; page: PageText; actions: SiteAction[]; links: { href: string; text: string }[]; phones: string[]; emails: string[]; socials: { network: string; url: string }[]; structured: unknown[]; images: SiteImage[]; description: string };
+type Page = { signup: boolean; form: SiteForm | null; page: PageText; actions: SiteAction[]; links: { href: string; text: string }[]; phones: string[]; emails: string[]; socials: { network: string; url: string }[]; structured: unknown[]; images: SiteImage[]; description: string };
 
 const abs = (href: string | undefined, base: string): string | null => {
   if (!href) return null;
@@ -192,6 +195,7 @@ export function extractPage(html: string, pageUrl: string): Page {
   });
   // The shapes (card rows, accordions) are read before icons, buttons and menus are stripped below.
   const shapes = readShapes($, (el) => textOf($, el));
+  const form = readContactForm($, pagePath);
   const signup = $('input[type="email"]').length > 0 || /subscribe|newsletter|mailing list/i.test($("form").text());
   $("script, style, noscript, iframe, svg, nav, form, select, button").remove();
   const seen = new Set<string>();
@@ -218,7 +222,7 @@ export function extractPage(html: string, pageUrl: string): Page {
     if (actions.some((a) => a.url === l.href || a.label.toLowerCase() === label.toLowerCase())) continue;
     actions.push({ label, url: l.href });
   }
-  return { signup, page: { url: pageUrl, title, text: lines.join("\n"), ...(shapes.length ? { shapes } : {}) }, actions: actions.slice(0, 8), links, phones: [...phones], emails: [...emails], socials, structured, images, description };
+  return { signup, form, page: { url: pageUrl, title, text: lines.join("\n"), ...(shapes.length ? { shapes } : {}) }, actions: actions.slice(0, 8), links, phones: [...phones], emails: [...emails], socials, structured, images, description };
 }
 
 const KEEP_REPEATS = /[£$€]\s?\d|^price\b|^(add to (cart|bag|basket)|out of stock|sold( out)?)$/i;
@@ -346,6 +350,7 @@ export async function crawlSite(raw: string, deps: FetchDeps = {}): Promise<Site
     structured: pages.flatMap((p) => p.structured).slice(0, 4),
     images: uniq(pages.flatMap((p) => p.images), (x) => x.src).slice(0, MAX_IMAGES),
     signup: pages.some((p) => p.signup),
+    contactForm: pages.map((p) => p.form).filter((f): f is SiteForm => !!f).sort((a, b) => Number(!/contact|get-in-touch|enquir|inquir/i.test(a.page)) - Number(!/contact|get-in-touch|enquir|inquir/i.test(b.page)))[0] ?? null,
     linksSeen: uniq(first.links, (x) => x.href).slice(0, 60).map((l) => {
       const read = readVia.has(key(l.href)) || pages.some((p) => key(p.page.url) === key(l.href));
       const why = read ? undefined : skipped.get(key(l.href));

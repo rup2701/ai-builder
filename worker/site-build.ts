@@ -94,15 +94,21 @@ export function packFor(brief: Record<string, unknown>): { id: "waitlist" | "sho
 }
 
 /**
- * The brief as the runner gets it. A restaurant site gets the address its table request form posts to: the Builder's own endpoint for this project.
+ * The brief as the runner gets it. A restaurant site gets the address its table request form posts to, and a company site with a
+ * contact form the address its form posts to: the Builder's own endpoints for this project.
  * It is added here, not saved in the project, so it follows APP_URL and is never typed by the model. The owner can switch the form off with reservations.requests false;
  * the site shows it only when the owner has no booking link of their own.
  */
 export function briefForRunner(brief: Record<string, unknown>, projectId: string, env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
+  const base = (env.APP_URL || "https://builder.appnomics.dev").replace(/\/$/, "");
+  // A company site with a contact form gets the address the form posts to, the same way (src/app/api/contact).
+  if (packFor(brief).id === "company") {
+    const wants = (brief.onboarding as { contact_form?: boolean } | undefined)?.contact_form === true;
+    return wants ? { ...brief, contact_form: { endpoint: `${base}/api/contact/${projectId}` } } : brief;
+  }
   if (packFor(brief).id !== "local") return brief;
   const res = (brief.reservations ?? {}) as { requests?: boolean };
   if (res.requests === false) return brief;
-  const base = (env.APP_URL || "https://builder.appnomics.dev").replace(/\/$/, "");
   return { ...brief, reservations: { requests: true, endpoint: `${base}/api/reserve/${projectId}` } };
 }
 

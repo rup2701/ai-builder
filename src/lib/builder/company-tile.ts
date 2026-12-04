@@ -90,10 +90,11 @@ export function companyTokens(brief: Pick<CompanyBriefT, "look" | "onboarding">)
   };
 }
 
+const PREVIEW_NOTE = "Indicative preview: your own words in the look your new site starts from. The final layout is designed in the build.";
 /** Fixed words the tile may show besides the company's own. The check allows these and nothing else. */
 export const COMPANY_TEMPLATE_WORDS = [
-  "Home", "What we do", "About", "Contact", "Email us", "Call us", "Visit us", "Get in touch",
-  "Indicative preview: your own words in the look your new site starts from. The final layout is designed in the build.",
+  "Home", "What we do", "About", "Contact", "Email us", "Call us", "Visit us", "Book a call", "Send a message", "Get in touch",
+  PREVIEW_NOTE,
   "The look", "Display and headings", "Labels and body", "Background", "Text", "Accent", "Band",
   "Results", "Partners", "Team", "Services", "Your sections", "Direction", "Icons and graphics",
   // The directions, their fonts and feel (look.json), and the icon styles, as the look strip names them.
@@ -115,7 +116,7 @@ function fontLinks(names: string[]): string {
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const GOAL_LABEL = { email: "Email us", call: "Call us", visit: "Visit us" } as const;
+const GOAL_LABEL = { email: "Email us", call: "Call us", visit: "Visit us", book: "Book a call", form: "Send a message" } as const;
 
 type Card = { name: string; text: string[] };
 /** The block of cards the tile shows first: the services when they are named, else the first section that has cards. */
@@ -193,7 +194,7 @@ footer .word{font-size:24px}footer p{color:var(--ink-soft);max-width:40ch;font-s
 a{color:var(--accent)}
 @media (max-width:767px){nav{display:none}.cards{grid-template-columns:1fr}.cards>div,.cards>div+div{padding:24px 0;border-left:0}.split,.look{grid-template-columns:1fr}.names{font-size:22px}}
 </style></head><body>
-<div class="note"><div class="frame">${esc(COMPANY_TEMPLATE_WORDS[8])}</div></div>
+<div class="note"><div class="frame">${esc(PREVIEW_NOTE)}</div></div>
 <header><div class="frame"><span class="word">${esc(c.name)}</span><nav><span>Home</span><span>What we do</span><span>About</span><span>Contact</span><a class="btn" href="#">${goal}</a></nav></div></header>
 <main>
 <section class="hero"><div class="frame">

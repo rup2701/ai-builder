@@ -507,7 +507,7 @@ export function onboardingFor(given: Partial<CompanyOnboardingT>, content: Compa
  * The company brief from a crawl. The caller must pass proof that the owner (or someone they allowed) said the site can be used.
  * `result` is the reader's mapped result when there is one (the business name and facts the model copied); the structure comes from the page text.
  */
-export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages" | "emails" | "phones" | "socials" | "images"> & { brand?: SiteSnapshot["brand"] }, consent: Consent, given: Partial<CompanyOnboardingT> = {}, result?: Pick<ImportResult, "name" | "kind" | "address" | "phone" | "email">): { brief: CompanyBriefT; notFound: string[] } {
+export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages" | "emails" | "phones" | "socials" | "images"> & Partial<Pick<SiteSnapshot, "contactForm">> & { brand?: SiteSnapshot["brand"] }, consent: Consent, given: Partial<CompanyOnboardingT> = {}, result?: Pick<ImportResult, "name" | "kind" | "address" | "phone" | "email">): { brief: CompanyBriefT; notFound: string[] } {
   const isTest = "privateTest" in consent && consent.privateTest === true && !!consent.by;
   const isOwner = "ownerConfirmed" in consent && consent.ownerConfirmed === true && !!consent.confirmedBy;
   if (!isTest && !isOwner) throw new Error("The owner has not confirmed that this site can be used.");
@@ -523,6 +523,8 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
     socials: snap.socials.filter((s) => /^https:\/\//.test(s.url)).map((s) => ({ network: s.network, url: s.url })),
   });
   const c = { ...mapped.content, images: images(snap) };
+  // The current site's contact form, field for field, so the new site can offer the same one.
+  if (snap.contactForm) c.contact = { ...c.contact, form: snap.contactForm };
   if (!c.name) throw new Error("The site gave no name, so there is nothing to build from yet.");
   const onboarding = onboardingFor(given, c, result?.kind);
   c.team.label = onboarding.team_label;
@@ -535,6 +537,7 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
   miss(!c.proof.quotes.length, "testimonials");
   miss(!c.contact.address, "street address");
   miss(!c.contact.phone, "phone number");
+  miss(onboarding.visitor_goal === "book" && !onboarding.booking_url, "booking link");
   miss(c.team.people.length > 0, "team photos");
   miss(c.team.people.length > 0 && c.team.people.every((p) => !p.role), "team roles");
   miss(c.partners.items.length > 0, "partner logos");

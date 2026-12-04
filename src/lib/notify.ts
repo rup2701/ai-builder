@@ -60,7 +60,8 @@ type Env = Record<string, string | undefined>;
 export async function sendEmail(
   env: Env,
   to: string,
-  msg: { subject: string; text: string; html: string },
+  /** reply_to: where a reply goes (a site visitor who wrote through the contact form). */
+  msg: { subject: string; text: string; html: string; reply_to?: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: boolean; error?: string }> {
   const key = env.RESEND_API_KEY;
