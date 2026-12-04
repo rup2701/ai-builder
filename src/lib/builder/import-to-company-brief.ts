@@ -312,6 +312,87 @@ export function fairShare<T>(list: T[], max: number, group: (x: T) => string, on
 export const MAX_SITE_IMAGES = 24;
 export const LIMITS = { pages: 20, pageChars: 50_000, paragraphChars: 4000, sections: 60, paragraphs: 30, items: 40, people: 40, groupPeople: 60, groups: 20, contactSections: 10, hours: 14, socials: 10, roles: 40 } as const;
 
+/** The longest a name (a card, a person, a group) and a heading may be in the brief (company-brief.ts). */
+export const LENGTHS = { name: 120, heading: 160, kicker: 120, hours: 120, author: 120, role: 120 } as const;
+
+/**
+ * Titles too long to be titles, from sites that put a whole line in a heading tag (a menu of services in an h3). The words are
+ * never cut: a card whose name is too long becomes text, after the card before it or in its section's text; a section heading
+ * too long becomes the first line of its text, under the section before it on the same page, or under the page's name. Only
+ * what has no text to go to (a person's name, a line of opening hours) is left out, and listed in `dropped`.
+ * Without this, one long heading on one page made the whole brief fail.
+ */
+export function fitLengths(c: CompanyContentT, dropped: Set<string>): void {
+  const short = (t: string) => `"${t.slice(0, 60)}${t.length > 60 ? "…" : ""}"`;
+  type Item = CompanyContentT["offerings"]["items"][number];
+  type Sec = CompanyContentT["sections"][number];
+
+  // A card with a name too long: its name and text go to the card before it, or to `spill` when it is the first.
+  const items = <I extends Item>(list: I[], spill: (lines: string[]) => boolean, where: string): I[] => {
+    const out: I[] = [];
+    for (const i of list) {
+      if (i.name.length <= LENGTHS.name) { out.push(i); continue; }
+      const lines = [i.name, ...i.text];
+      const prev = out[out.length - 1];
+      if (prev) out[out.length - 1] = { ...prev, text: [...prev.text, ...lines] };
+      else if (!spill(lines)) dropped.add(`a line too long to be a title in ${where}, with its text: ${short(i.name)}`);
+    }
+    return out;
+  };
+  const pageName = (from: string | undefined) => {
+    const last = (from ?? "/").replace(/^\/|\/$/g, "").split("/").pop() ?? "";
+    return last ? last.split("-").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ").slice(0, LENGTHS.heading) : "Home";
+  };
+  const sections = (list: Sec[]): Sec[] => {
+    const out: Sec[] = [];
+    for (const s0 of list) {
+      // A first card too long to be a card: its lines go after the section's own text.
+      const spilled: string[] = [];
+      const kept = s0.items ? items(s0.items, (lines) => (spilled.push(...lines), true), `"${s0.heading.slice(0, 60)}"`) : undefined;
+      let s: Sec = { ...s0, text: [...s0.text, ...spilled], ...(kept ? { items: kept } : {}) };
+      if (s.items && !s.items.length) delete s.items;
+      if (s.heading.length > LENGTHS.heading) {
+        const prev = out[out.length - 1];
+        if (prev && prev.from === s.from) {
+          out[out.length - 1] = { ...prev, text: [...prev.text, s.heading, ...s.text], items: [...(prev.items ?? []), ...(s.items ?? [])] };
+          if (!out[out.length - 1].items?.length) delete out[out.length - 1].items;
+          continue;
+        }
+        s = { ...s, heading: pageName(s.from), text: [s.heading, ...s.text] };
+      }
+      out.push(s);
+    }
+    return out;
+  };
+
+  if (c.intro.kicker && c.intro.kicker.length > LENGTHS.kicker) { c.intro.text = [c.intro.kicker, ...c.intro.text]; c.intro.kicker = null; }
+  if (c.intro.heading && c.intro.heading.length > LENGTHS.heading) { c.intro.text = [c.intro.heading, ...c.intro.text]; c.intro.heading = null; }
+  c.sections = sections(c.sections);
+  c.contact.sections = sections(c.contact.sections);
+  // Services and partners have no text of their own to take a long line, so it is listed instead.
+  c.offerings.items = items(c.offerings.items, () => false, "your services");
+  c.partners.items = items(c.partners.items, () => false, "your partners");
+  for (const part of [c.offerings, c.partners, c.team, c.careers, c.contact] as { heading: string | null }[]) {
+    if (part.heading && part.heading.length > LENGTHS.heading) { dropped.add(`a heading too long to be a heading: ${short(part.heading)}`); part.heading = null; }
+  }
+  if (c.team.groups_heading && c.team.groups_heading.length > LENGTHS.heading) { dropped.add(`a heading too long to be a heading: ${short(c.team.groups_heading)}`); c.team.groups_heading = null; }
+  if (c.careers.subheading && c.careers.subheading.length > LENGTHS.heading) { c.careers.text = [c.careers.subheading, ...c.careers.text]; c.careers.subheading = null; }
+  // People: a role too long is the first line of their bio; a name too long is not a name, and the person is listed.
+  type P = CompanyContentT["team"]["people"][number];
+  const people = (list: P[]): P[] => list.flatMap((p) => {
+    if (p.name.length > LENGTHS.name) { dropped.add(`a team entry whose name is too long to be a name: ${short(p.name)}`); return []; }
+    return [p.role && p.role.length > LENGTHS.role ? { ...p, role: null, bio: [p.role, ...p.bio] } : p];
+  });
+  c.team.people = people(c.team.people);
+  if (c.team.groups) c.team.groups = c.team.groups.flatMap((g) => {
+    if (g.heading.length > LENGTHS.name) { dropped.add(`a team group whose heading is too long: ${short(g.heading)}`); return []; }
+    return [{ ...g, people: people(g.people) }];
+  });
+  const hours = c.contact.hours.filter((h) => h.length > LENGTHS.hours);
+  if (hours.length) { dropped.add(`opening-hours lines too long to be hours: ${hours.map(short).join(", ")}`); c.contact.hours = c.contact.hours.filter((h) => h.length <= LENGTHS.hours); }
+  c.proof.quotes = c.proof.quotes.map((q) => (q.author && q.author.length > LENGTHS.author ? (dropped.add(`a quote's author line, too long to be a name: ${short(q.author)}`), { ...q, author: null }) : q));
+}
+
 /**
  * Keeps each part of the content within the brief's limits, in the site's own order, and says in `dropped` what was left out
  * (by heading or name, so the owner can ask for it back). Without this, one long page made the whole brief fail.
@@ -331,6 +412,7 @@ export function fitLimits(c: CompanyContentT, dropped: Set<string>): void {
   };
   const person = (p: CompanyContentT["team"]["people"][number]) => ({ ...p, bio: paras(p.bio, p.name) });
 
+  fitLengths(c, dropped);
   c.intro.text = paras(c.intro.text, "the introduction");
   // More sections than fit: every page keeps its share (the home page is not allowed to crowd out About or Contact), in the site's order.
   c.sections = fairShare(c.sections, LIMITS.sections, (s) => s.from ?? "/", (left) => {

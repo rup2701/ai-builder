@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { changeLimit, changesUsed, cleanInstruction, isMaking, isOpen, mergeWorkerUpdates, needsAnswer, siteIsLive, changeMsgs, MAX_REVISIONS } from "../src/lib/builder/site-change";
-import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, previewAnchor, repairInstruction } from "../worker/site-change";
+import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, previewAnchor, repairInstruction, beforeFileFor } from "../worker/site-change";
 import { initialState } from "../src/lib/workspace/state";
 import type { WorkspaceState } from "../src/lib/workspace/types";
 
@@ -133,6 +133,15 @@ test("a revision of a page change keeps the page path in its VIEW line", () => {
   const t = instructionFor({ instruction: "add an About page", anchor: "/about", adjustments: ["shorter"], feedback: "shorter" });
   assert.ok(t.includes("the page /about") && t.includes("VIEW: /about"));
   assert.ok(!t.includes("already asked for these adjustments"));
+});
+test("the before picture: by id, else the section in the same place when the page has as many sections", () => {
+  assert.equal(beforeFileFor("menu", { ids: ["menu"], count: 6 }, { n: 3, count: 6 }), "menu.jpg");
+  // A company site: no ids on the live page, the change gave the closing section an id; it is the 11th of 11 both times.
+  assert.equal(beforeFileFor("contact", { ids: [], count: 11 }, { n: 11, count: 11 }), "section-11.jpg");
+  assert.equal(beforeFileFor("contact", { ids: [], count: 11 }, { n: 12, count: 12 }), null, "a section was added: no before rather than the wrong one");
+  assert.equal(beforeFileFor("top", null, null), "top.jpg");
+  assert.equal(beforeFileFor("/about", { ids: ["about"], count: 3 }, null), null);
+  assert.equal(beforeFileFor("contact", null, { n: 2, count: 4 }), null);
 });
 test("the preview of a revision stays on the section the change was in", () => {
   assert.equal(previewAnchor("top", "our-story", true), "our-story", "a missing or top VIEW line never jumps to the hero");
