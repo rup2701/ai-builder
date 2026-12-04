@@ -1,4 +1,5 @@
 import type { SiteSnapshot } from "./site-extract";
+import type { PageShape, Shape } from "./site-shapes";
 import type { ImportResult } from "./site-import";
 import { CompanyOnboarding, validateCompanyBrief, type CompanyBriefT, type CompanyContentT, type CompanyOnboardingT } from "./company-brief";
 
@@ -14,7 +15,7 @@ import { CompanyOnboarding, validateCompanyBrief, type CompanyBriefT, type Compa
 export type Consent = { ownerConfirmed: true; confirmedBy: string; quote?: string } | { privateTest: true; by: string };
 /** A heading (sub: a heading inside a section on the source page, such as a card or a plan) or a paragraph. */
 type Token = { h: string; sub?: boolean } | { p: string };
-type Page = { url: string; text: string };
+type Page = { url: string; text: string; shapes?: PageShape[] };
 
 // ---- cleaning the reader's lines ----
 
@@ -118,7 +119,13 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
     const home = pageIndex === 0;
     let part: Part | "intro" | "section" | null = home ? "intro" : null;
     let item: string | null = null;
-    let section: { heading: string; text: string[]; items?: { name: string; text: string[] }[]; from?: string } | null = null;
+    let section: { heading: string; text: string[]; items?: { name: string; text: string[] }[]; from?: string; shape?: Shape } | null = null;
+    // How a section looked on the page (cards, columns, icons, an accordion), by its heading: each recorded shape is used once.
+    const shapes = [...(page.shapes ?? [])];
+    const shapeOf = (h: string): { shape?: Shape } => {
+      const i = shapes.findIndex((x) => plain(x.heading) === plain(h));
+      return i < 0 ? {} : { shape: shapes.splice(i, 1)[0].shape };
+    };
     // A card inside the current section (a heading one level down on the source page): its paragraphs go to it.
     let card: { name: string; text: string[] } | null = null;
     let hoursNext = false;
@@ -145,7 +152,7 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
             continue;
           }
           part = g; item = null; section = null; card = null;
-          if (g === "offerings") c.offerings.heading ??= h;
+          if (g === "offerings" && !c.offerings.heading) { c.offerings.heading = h; const s = shapeOf(h); if (s.shape) c.offerings.shape = s.shape; }
           if (g === "team") c.team.heading ??= h;
           if (g === "partners") c.partners.heading ??= h;
           if (g === "careers") c.careers.heading ??= h;
@@ -159,7 +166,7 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
         if (part === "intro") {
           if (!c.intro.heading && !c.intro.kicker && words(h) <= 3 && !(extra.name && plain(h) === plain(extra.name))) c.intro.kicker = h;
           else if (!c.intro.heading) c.intro.heading = h;
-          else { part = "section"; c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }) })); }
+          else { part = "section"; c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }), ...shapeOf(h) })); }
           continue;
         }
         // On a page with heading levels, a section heading ends a part whose items are cards (offerings, partners); a card heading
@@ -182,7 +189,7 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
         }
         // Any other heading starts a section of its own, kept whole.
         part = "section"; item = null; card = null;
-        c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }) }));
+        c.sections.push((section = { heading: h, text: [], ...(home ? {} : { from: path }), ...shapeOf(h) }));
         continue;
       }
       // A paragraph.
@@ -202,7 +209,7 @@ export function mapPages(pages: Page[], extra: { name?: string; title?: string; 
       // Text under a services heading with no service cards (their names may be tabs or buttons the reader cannot keep): it is
       // kept, in order, as a section under that heading, rather than set aside. Nothing is guessed.
       else if (part === "offerings") {
-        if (!section || section.heading !== c.offerings.heading) c.sections.push((section = { heading: c.offerings.heading ?? "Services", text: [], ...(home ? {} : { from: path }) }));
+        if (!section || section.heading !== c.offerings.heading) c.sections.push((section = { heading: c.offerings.heading ?? "Services", text: [], ...(home ? {} : { from: path }), ...(c.offerings.shape ? { shape: c.offerings.shape } : {}) }));
         section.text.push(p);
       }
       else if (part === "team") {
@@ -506,7 +513,7 @@ export function importToCompanyBrief(snap: Pick<SiteSnapshot, "rootUrl" | "pages
   if (!isTest && !isOwner) throw new Error("The owner has not confirmed that this site can be used.");
   // The brief keeps at most 20 pages of at most 50,000 characters as the source record. The words are taken from that same text,
   // so the company check can always find every sentence in the source; what did not fit is listed as dropped.
-  const pages = snap.pages.slice(0, LIMITS.pages).map((p) => ({ url: p.url, text: p.text.slice(0, LIMITS.pageChars) }));
+  const pages = snap.pages.slice(0, LIMITS.pages).map((p) => ({ url: p.url, text: p.text.slice(0, LIMITS.pageChars), ...(p.shapes?.length ? { shapes: p.shapes } : {}) }));
   const cut = [
     ...snap.pages.slice(LIMITS.pages).map((p) => `the page ${p.url} (the brief holds ${LIMITS.pages} pages)`),
     ...snap.pages.slice(0, LIMITS.pages).filter((p) => p.text.length > LIMITS.pageChars).map((p) => `the end of the page ${p.url} (over ${LIMITS.pageChars} characters)`),

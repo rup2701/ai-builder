@@ -1,6 +1,7 @@
 import * as cheerio from "cheerio";
 import { ImportError, safeFetchHtml, type FetchDeps } from "./safe-fetch";
 import { siteBrand, type SiteBrand } from "./site-brand";
+import { readShapes, type PageShape } from "./site-shapes";
 
 /**
  * Turns pages of an existing website into plain facts. Nothing here calls a model.
@@ -9,7 +10,8 @@ import { siteBrand, type SiteBrand } from "./site-brand";
  */
 
 /** images: the pictures on this page, so a page's own pictures (an About page's portrait) can go with its words. */
-export type PageText = { url: string; title: string; text: string; images?: SiteImage[] };
+/** shapes: the card rows and accordions on this page, each with the section heading above it (site-shapes.ts), a hint for the build. */
+export type PageText = { url: string; title: string; text: string; images?: SiteImage[]; shapes?: PageShape[] };
 /** page: the path of the page it was on; near: the heading above it there, so a build can put it back where it was. */
 export type SiteImage = { src: string; alt: string; page?: string; near?: string };
 
@@ -188,6 +190,8 @@ export function extractPage(html: string, pageUrl: string): Page {
     const t = $(el).text().replace(/\s+/g, " ").trim();
     if (/^(add to (cart|bag|basket)|out of stock|sold( out)?|buy now|enquire|inquire)$/i.test(t)) $(el).replaceWith($("<p>").text(t));
   });
+  // The shapes (card rows, accordions) are read before icons, buttons and menus are stripped below.
+  const shapes = readShapes($, (el) => textOf($, el));
   const signup = $('input[type="email"]').length > 0 || /subscribe|newsletter|mailing list/i.test($("form").text());
   $("script, style, noscript, iframe, svg, nav, form, select, button").remove();
   const seen = new Set<string>();
@@ -214,7 +218,7 @@ export function extractPage(html: string, pageUrl: string): Page {
     if (actions.some((a) => a.url === l.href || a.label.toLowerCase() === label.toLowerCase())) continue;
     actions.push({ label, url: l.href });
   }
-  return { signup, page: { url: pageUrl, title, text: lines.join("\n") }, actions: actions.slice(0, 8), links, phones: [...phones], emails: [...emails], socials, structured, images, description };
+  return { signup, page: { url: pageUrl, title, text: lines.join("\n"), ...(shapes.length ? { shapes } : {}) }, actions: actions.slice(0, 8), links, phones: [...phones], emails: [...emails], socials, structured, images, description };
 }
 
 const KEEP_REPEATS = /[£$€]\s?\d|^price\b|^(add to (cart|bag|basket)|out of stock|sold( out)?)$/i;
