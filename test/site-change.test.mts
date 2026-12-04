@@ -41,6 +41,10 @@ test("ownerSummary keeps plain words and replaces technical ones with the plan l
   assert.equal(isPlainSummary(technical), false);
   assert.equal(ownerSummary(technical, ["The page gets a soft dotted background", "Cards look like frosted glass", "A third line"]), "The page gets a soft dotted background. Cards look like frosted glass.");
   assert.equal(ownerSummary("", undefined), "The change is ready.");
+  // After a revision the plan's lines describe the first attempt: the card says what the owner last asked instead.
+  const plan = ["The section headed Fast-track MVP (the closing call to action, just above the footer) gets a white background"];
+  assert.equal(ownerSummary(technical, plan, [], "do NOT change closing CTA background, change the background of the section before it to white"), "Updated as you asked: “do NOT change closing CTA background, change the background of the section before it to white”");
+  assert.equal(ownerSummary("The Fast-track section now has a white background.", plan, [], "make it white"), "The Fast-track section now has a white background.", "plain words from the agent still win");
 });
 
 test("formatTimings prints readable seconds and skips missing phases", () => {

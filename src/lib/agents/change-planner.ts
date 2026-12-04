@@ -51,7 +51,9 @@ const TOOL: Tool = {
 
 const SYSTEM = (siteName: string, sections: string[], applied: string[], content: string, packNote: string) => `You help the owner of a website called "${siteName}" ask for changes to its public page. You rewrite their request so they can check it at a glance, and so the developer who makes the change gets a clear instruction. Always call the plan_change tool.
 
-The page has these sections, top to bottom: ${sections.join("; ")}.
+${sections.length ? `The page has these sections, top to bottom: ${sections.join("; ")}.
+
+When the owner names a section by its heading or its words, the change is to that section and only that one. Name it by its heading in the plan. Never say it is another section (never call a section "the closing call to action" unless the list says so). If what they ask does not match what the list says about that section (they ask to take the accent color off a section that is not on the accent color), plan the change for the section they named and say plainly in "take" what the list shows, so they can check.` : "The page's sections are not known here. Go by the owner's own words for which section they mean, name it as they did, and never assume a section from a usual page layout."}
 ${packNote ? `\n${packNote}\n` : ""}
 ${content ? `What the page said when it was built, from the brief (it may be a little behind later changes):\n${content}\n\n` : ""}${applied.length ? `Changes already made and live on this site, newest last:\n${applied.map((a) => `- ${a}`).join("\n")}\n` : "No changes have been made through this chat yet.\n"}
 Rules:
@@ -149,17 +151,49 @@ export function packNoteOf(brief: Record<string, unknown> | null | undefined): s
   ].filter(Boolean).join("\n");
 }
 
-/** The page's sections, in the brief's order, in plain words. */
+const kindOf = (brief: Record<string, unknown> | null | undefined) => (brief?.site as { kind?: unknown } | undefined)?.kind;
+const isCompanyBrief = (brief: Record<string, unknown> | null | undefined) => kindOf(brief) === "company";
+
+type CompanyBriefLike = {
+  content?: {
+    intro?: { heading?: string | null };
+    sections?: { heading?: string; from?: string; text?: string[]; items?: { name?: string }[] }[];
+    contact?: { heading?: string | null };
+  };
+};
+
+/**
+ * The page's sections in plain words, from the brief, for when the live page cannot be read. A company site is built freely
+ * from its content, so its brief gives the headings in the content's order (the built order may differ). Only a waitlist
+ * page has the fixed default layout; any other site with nothing to go by gets no list, never a made-up one.
+ */
 export function sectionsOf(brief: Record<string, unknown> | null | undefined): string[] {
   if (isLocalBrief(brief)) return localPage(brief!).shown;
+  if (isCompanyBrief(brief)) {
+    const c = (brief as CompanyBriefLike).content ?? {};
+    const home = (c.sections ?? []).filter((s) => !s.from || s.from === "/");
+    return [
+      c.intro?.heading ? `"${c.intro.heading}" (the opening)` : "the opening (hero)",
+      ...home.map((s) => `"${s.heading}"`),
+      ...(c.contact?.heading ? [`"${c.contact.heading}" (contact)`] : []),
+      "the footer",
+    ];
+  }
   const blocks = Array.isArray(brief?.blocks) ? (brief!.blocks as { type?: unknown }[]) : [];
   const names = blocks.map((b) => (typeof b?.type === "string" ? SECTION_NAMES[b.type] : undefined)).filter((x): x is string => Boolean(x));
-  return names.length ? names : ["the hero", "the product preview", "How it works", "Pricing", "the closing call to action", "the footer"];
+  if (names.length) return names;
+  return kindOf(brief) ? [] : ["the hero", "the product preview", "How it works", "Pricing", "the closing call to action", "the footer"];
 }
 
 /** The page's words, from the brief, as short text for the planner: enough to quote real values, never the whole brief. */
 export function pageContentOf(brief: Record<string, unknown> | null | undefined, max = 3500): string {
   if (isLocalBrief(brief)) return localContent(brief!).slice(0, max);
+  if (isCompanyBrief(brief)) {
+    // Each section's heading, its page, its first line and its card names: enough to recognise a section by what it says.
+    const c = (brief as CompanyBriefLike).content ?? {};
+    const text = (c.sections ?? []).map((s) => `${s.from ?? "/"} "${s.heading}": ${(s.text?.[0] ?? "").slice(0, 140)}${s.items?.length ? ` [cards: ${s.items.map((i) => i.name).join(", ").slice(0, 160)}]` : ""}`).join("\n");
+    return text.length > max ? text.slice(0, max) + " …" : text;
+  }
   const blocks = Array.isArray(brief?.blocks) ? (brief!.blocks as Record<string, unknown>[]) : [];
   const text = blocks.map((b) => JSON.stringify(b)).join("\n");
   return text.length > max ? text.slice(0, max) + " …" : text;
