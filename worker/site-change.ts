@@ -53,6 +53,14 @@ export function formatTimings(seconds: Record<string, number | undefined>): stri
     .join(", ");
 }
 
+/**
+ * The folders that hold what a visitor sees: the code, the pictures and, on company and consulting sites, the words (content/,
+ * written by code at the build; a wording change is made there, runner cli.ts rule 4).
+ */
+export const PAGE_DIRS = ["src", "public", "content"];
+/** A commit changed the page when it touched one of those folders; tests and notes alone are not a change. */
+export const touchesPage = (files: string[]): boolean => files.some((f) => PAGE_DIRS.some((d) => f.startsWith(`${d}/`)));
+
 /** The changed files in plain words ("the shared look, the Pricing section"), for when nothing else says what changed. Never shows a path. */
 export function plainFiles(files: string[]): string {
   const words = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();
@@ -60,7 +68,7 @@ export function plainFiles(files: string[]): string {
   for (const f of files) {
     let p = "";
     if (/(^|\/)globals\.css$/.test(f) || /\.css$/.test(f)) p = "the shared look";
-    else if (/^src\/content\//.test(f)) p = "the page text";
+    else if (/^src\/content\//.test(f) || /^content\//.test(f)) p = "the page text";
     else if (/^public\//.test(f)) p = "the images";
     else if (/^src\/components\/.+\.(tsx|ts)$/.test(f)) {
       const base = f.split("/").pop()!.replace(/\.(tsx|ts)$/, "");
@@ -484,16 +492,17 @@ export async function runSiteChange(db: Db, job: Job, env: NodeJS.ProcessEnv = p
     if (!summary.checks?.typecheck || !summary.checks?.build) return await undoAndFail("The change did not pass the checks, so I undid it.");
     // The agent must have changed the page. Edits it left uncommitted are saved as a commit (publishing would otherwise discard them);
     // a run that changed nothing is reported as such, never as a change.
-    const leftover = (await run("git", ["-C", appDir, "status", "--porcelain", "--", "src", "public"], appDir, cleanEnv)).out.trim();
+    const pageDirs = PAGE_DIRS.filter((dir) => existsSync(path.join(appDir, dir)));
+    const leftover = (await run("git", ["-C", appDir, "status", "--porcelain", "--", ...pageDirs], appDir, cleanEnv)).out.trim();
     if (leftover) {
       // One folder at a time: git stops on a folder that does not exist.
-      for (const dir of ["src", "public"]) if (existsSync(path.join(appDir, dir))) await run("git", ["-C", appDir, "add", "-A", "--", dir], appDir, cleanEnv);
+      for (const dir of pageDirs) await run("git", ["-C", appDir, "add", "-A", "--", dir], appDir, cleanEnv);
       await run("git", ["-C", appDir, "-c", "user.email=builder@appnomics.dev", "-c", "user.name=Appnomics", "commit", "-qm", "Change: save edits left uncommitted"], appDir, cleanEnv);
     }
     if ((await gitHead()) === startHead) return await undoAndFail("I could not find a way to make that change, so nothing was changed on your site.");
     // What the commit touched. A change that only added tests or notes did not change the page: say so, and never publish it as a change.
     const files = (await run("git", ["-C", appDir, "diff", "--name-only", startHead, "HEAD"], appDir, cleanEnv)).out.split("\n").map((f) => f.trim()).filter(Boolean);
-    if (!files.some((f) => f.startsWith("src/") || f.startsWith("public/"))) return await undoAndFail("The change did not touch the page itself, so nothing was changed on your site.", files.join(", "));
+    if (!touchesPage(files)) return await undoAndFail("The change did not touch the page itself, so nothing was changed on your site.", files.join(", "));
     const t = summary.tokens ?? {};
     await db
       .query(`INSERT INTO usage (project_id, job_id, step, model, input_tokens, output_tokens, cost_usd) VALUES ($1, $2, 'site_change', $3, $4, $5, $6)`, [
