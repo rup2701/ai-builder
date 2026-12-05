@@ -1,5 +1,7 @@
 import { importToCompanyBrief, isOwnSitePicture, useSitePictures, MAX_SITE_IMAGES, type Consent } from "@/lib/builder/import-to-company-brief";
 import type { ReadCompanyWebsite } from "@/lib/builder/read-website";
+import { answerAside, fallbackAside, isAside } from "./scout-asides";
+import type { Complete } from "./model-interviewer";
 import { validateCompanyBrief, type CompanyBriefT } from "@/lib/builder/company-brief";
 import { chooseDirection, describeDirection, directionForFont, fontsIn, iconStyleIn, linksIn, DEFAULT_DIRECTION } from "@/lib/builder/company-direction";
 import { describeBrand, type SiteBrand } from "@/lib/builder/site-brand";
@@ -110,7 +112,13 @@ const unquote = (t: string) => t.trim().replace(/^["'“‘]+|["'”’]+$/g, ""
 
 /** pictures: how many pictures the read found (not logos), and a few of their names to say back. */
 /** booking: a booking-service link (Calendly and the like) the read found on the site. */
-type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; booking?: string | null; form?: boolean; brand?: SiteBrand | null; pictures?: { count: number; names: string[] } };
+type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; booking?: string | null; form?: boolean; pages?: { path: string; title?: string }[]; brand?: SiteBrand | null; pictures?: { count: number; names: string[] } };
+
+/** The pages the read found, as paths and titles, so an owner's button can open one ("Browse Gallery" opens /gallery). */
+export function pagesOf(snap: unknown): { path: string; title?: string }[] {
+  const pages = ((snap as { pages?: { url: string; title?: string }[] } | null)?.pages ?? []);
+  return pages.flatMap((p) => { try { return [{ path: new URL(p.url).pathname.replace(/\/+$/, "") || "/", ...(p.title ? { title: p.title.slice(0, 80) } : {}) }]; } catch { return []; } });
+}
 
 /** The pictures the read found, counted and named from their alt text, for the pictures question. */
 export function picturesFound(snap: unknown): { count: number; names: string[] } {
@@ -307,6 +315,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
           ...(g.booking_url ? { booking_url: g.booking_url } : {}),
           ...(g.contact_email ? { contact_email: g.contact_email } : {}),
           goal_words: text.slice(0, 400),
+          ...(g.buttons ? { buttons: g.buttons } : {}),
           goal_notes: [...g.notes, ...(g.unmatched ? [`I couldn't turn "${unquote(text).slice(0, 80)}" into a button I can make yet, so for now visitors will be invited to ${GOAL_WORDS[g.goal]}. I've kept your words in the brief and passed them to the Appnomics team as a request.`] : [])],
         },
       };
@@ -412,7 +421,23 @@ export function partNamed(text: string): CompanyStep | null {
   return null;
 }
 
-export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
+/** What Scout knows from the read, in plain lines, for answering the owner's questions (scout-asides.ts). */
+export function factsLines(f: Facts, a: CompanyAnswers = {}): string {
+  return [
+    `Company: ${f.name}${f.kind ? ` (${f.kind})` : ""}`,
+    f.email ? `Email on the site: ${f.email}` : null,
+    f.phone ? `Phone on the site: ${f.phone}` : null,
+    f.booking ? `Booking link on the site: ${f.booking}` : null,
+    f.form ? "The site has a contact form." : null,
+    f.brand ? `The current site's look, as read from its styles: ${describeBrand(f.brand)}` : null,
+    f.pictures?.count ? `Pictures found: ${f.pictures.count}` : null,
+    f.pages?.length ? `Pages: ${f.pages.map((p) => p.title || p.path).slice(0, 12).join(", ")}` : null,
+    a.visitor_goal ? `First step chosen so far: ${goalLine(a)}` : null,
+  ].filter(Boolean).join("\n");
+}
+
+/** ask: the model that words answers to the owner's questions mid-interview; without it, Scout says why the question is asked. */
+export function makeCompanyInterviewer(read: ReadCompanyWebsite, ask?: { complete: Complete; model: string }): Interviewer {
   return {
     model: "company-reader",
     async turn(prev, raw, ctx) {
@@ -470,7 +495,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
 
       const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; address?: string; phone?: string; email?: string };
       const snap = read0.snap as unknown as { emails?: string[]; phones?: string[]; linksSeen?: { href: string }[]; actions?: { url: string }[] };
-      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, form: Boolean((read0.snap as unknown as { contactForm?: unknown }).contactForm), booking: bookingLinkIn([...(snap.actions ?? []).map((x) => x.url), ...(snap.linksSeen ?? []).map((x) => x.href)]), brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null, pictures: picturesFound(read0.snap) };
+      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, form: Boolean((read0.snap as unknown as { contactForm?: unknown }).contactForm), pages: pagesOf(read0.snap), booking: bookingLinkIn([...(snap.actions ?? []).map((x) => x.url), ...(snap.linksSeen ?? []).map((x) => x.href)]), brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null, pictures: picturesFound(read0.snap) };
       const step = read0.step ?? "about";
       const prior = read0.answers ?? {};
       // At the review, naming a part asks that question again; once answered, the review comes back.
@@ -481,6 +506,19 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
           bot(question(part, facts, prior));
           return { state: s, usage: none };
         }
+      }
+      // A question back is answered first, and the same question is asked again: never taken as the answer, never skipped. With
+      // the model, it also says when the message answers the question too; without it, only a plain what/why/how question waits.
+      if (isAside(text) && (ask || /^(what|why|how|which|who|where|when)\b.*\?\s*$/i.test(text.trim()))) {
+        const asked = question(step, facts, prior);
+        const r = ask ? await answerAside(ask.complete, { siteName: facts.name, step, asked, facts: factsLines(facts, prior) }, text) : { aside: null, usage: null };
+        const usage = r.usage ? { model: ask!.model, ...r.usage } : none;
+        if (!r.aside?.alsoAnswer) {
+          const reply = r.aside?.reply ?? fallbackAside(step);
+          s = pushMsg(s, { kind: "bot", text: `${reply}\n\n${asked}`, question: asked });
+          return { state: s, usage };
+        }
+        bot(r.aside.reply);
       }
       const parsed = parseAnswer(step, text, facts, prior);
       if (!parsed.ok) { bot(parsed.again); return { state: s, usage: none }; }
@@ -527,6 +565,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
           ...(answers.visitor_goal ? { visitor_goal: answers.visitor_goal } : {}),
           ...(answers.booking_url ? { booking_url: answers.booking_url } : {}),
           ...(answers.contact_form ? { contact_form: true } : {}),
+          ...(answers.buttons?.length ? { buttons: answers.buttons } : {}),
           ...(answers.tone ? { tone: answers.tone, tone_assumed: false } : {}),
           ...(answers.brand_color ? { brand_color: answers.brand_color } : {}),
           ...(answers.visual ? { visual: answers.visual } : {}),

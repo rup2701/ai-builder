@@ -43,7 +43,9 @@ export function getSiteInterviewer(): Interviewer | null {
   const chat = anthropicChat({ apiKey: key, model });
   const site = makeSiteInterviewer(chat, model);
   const local = makeLocalInterviewer(chat, model, readRestaurantSite);
-  const company = makeCompanyInterviewer(readCompanySite);
+  // Answers to the owner's questions mid-interview are short: the fast model words them.
+  const askModel = process.env.ANTHROPIC_IMPORT_MODEL || "claude-haiku-5-5";
+  const company = makeCompanyInterviewer(readCompanySite, { complete: anthropicComplete({ apiKey: key, model: askModel, timeoutMs: 20_000, maxTokens: 400 }), model: askModel });
   // The restaurant pack has its own interview, and a company site has none (read, confirm, build); every other website pack uses the guide-driven one.
   return { model, turn: (state, text, ctx) => (isCompany(state.sitePack) ? company : isLocal(state.sitePack) ? local : site).turn(state, text, ctx) };
 }

@@ -132,6 +132,8 @@ export type CompanyAnswers = {
   /** The owner's own words for the first step, and what Scout could not use, said back to them. */
   goal_words?: string;
   goal_notes?: string[];
+  /** The owner's own buttons, labels word for word, in order (company-goal.ts GoalButton). */
+  buttons?: { label: string; goal?: "email" | "call" | "visit" | "book" | "form"; page?: string | null }[];
   tone?: string;
   brand_color?: string;
   /** The owner's own words about the look (colors, fonts, icons), when they gave any. */

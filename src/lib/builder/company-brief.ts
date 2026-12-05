@@ -30,6 +30,15 @@ export const CompanyOnboarding = z.object({
   booking_url: https.nullable().default(null),
   /** A contact form on the contact page, whose messages are sent to the owner. */
   contact_form: z.boolean().default(false),
+  /**
+   * The owner's own buttons, in order, labels word for word (the first is the main button): each opens a way to get in touch
+   * (`goal`) or a page (`page`, a path; null when the old site had none by that name). Empty: the main button follows visitor_goal.
+   */
+  buttons: z.array(z.object({
+    label: z.string().trim().min(1).max(40),
+    goal: z.enum(["email", "call", "visit", "book", "form"]).optional(),
+    page: z.string().max(200).regex(/^\//).nullable().optional(),
+  })).max(3).default([]),
   tone: z.string().trim().min(2).max(80).default("professional and approachable"),
   tone_assumed: z.boolean().default(true),
   brand_color: hex.nullable().default(null),

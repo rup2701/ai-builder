@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { bookingLinkIn, goalLine, isBookingLink, readBookingLink, readGoal } from "../src/lib/agents/company-goal";
+import { bookingLinkIn, goalLine, pageFor, isBookingLink, readBookingLink, readGoal } from "../src/lib/agents/company-goal";
 
 let failed = 0;
 function test(name: string, fn: () => void) {
@@ -64,6 +64,36 @@ test("the booking link answer: a link, or later; anything else is asked once mor
 test("the first step in one line says the main button and the rest", () => {
   assert.equal(goalLine({ visitor_goal: "book", goal_also: ["form", "email"], booking_url: "https://calendly.com/cg" }), "book a call with you (at calendly.com/cg). They can also send you a message with a form on your contact page, or email you");
   assert.equal(goalLine({ visitor_goal: "email" }), "email you");
+});
+
+// Dec 4: "two buttons for CTA - Browse Gallery and Contact Us" was turned into email and filed as a request. Labels are the owner's.
+test("owner button labels are kept word for word, each with what it opens", () => {
+  const f = { email: "hi@studio.co", form: true, pages: [{ path: "/" }, { path: "/gallery", title: "Gallery" }, { path: "/contact" }] };
+  const g = readGoal("two buttons for CTA - Browse Gallery and Contact Us", f);
+  assert.deepEqual(g.buttons, [{ label: "Browse Gallery", page: "/gallery" }, { label: "Contact Us", goal: "form" }]);
+  assert.equal(g.unmatched, undefined, "nothing is passed on as a request");
+  assert.equal(g.goal, "form");
+  assert.match(goalLine({ visitor_goal: g.goal, buttons: g.buttons }), /"Browse Gallery" \(opens \/gallery\), then "Contact Us" \(opens the form on your contact page\)\. The first is the main button/);
+});
+test("a page is found by a word of the same kind, or left to the build", () => {
+  assert.equal(pageFor("See our work", [{ path: "/portfolio", title: "Portfolio" }]), "/portfolio");
+  assert.equal(pageFor("Browse Gallery", [{ path: "/projects" }]), "/projects");
+  const g = readGoal("Buttons: Browse Gallery, Contact us", { email: "a@b.co", pages: [{ path: "/" }] });
+  assert.deepEqual(g.buttons, [{ label: "Browse Gallery", page: null }, { label: "Contact us", goal: "email" }]);
+  assert.match(goalLine({ visitor_goal: "email", buttons: g.buttons }), /no page by that name/);
+});
+test("Get Started and Book a consultation keep their words", () => {
+  const g = readGoal('"Get Started" and "Book a consultation"', { email: "a@b.co", booking: "https://calendly.com/x/30min", pages: [{ path: "/contact-us" }] });
+  assert.deepEqual(g.buttons?.map((b) => b.label), ["Get Started", "Book a consultation"]);
+  assert.equal(g.buttons?.[1].goal, "book");
+  assert.equal(g.goal, "book");
+  assert.equal(g.booking_url, "https://calendly.com/x/30min");
+});
+test("a plain sentence has no labels, and contact us is understood", () => {
+  assert.equal(readGoal("email us, or book a call", { email: "a@b.co" }).buttons, undefined);
+  const c = readGoal("contact us", { email: "a@b.co" });
+  assert.equal(c.goal, "email"); assert.equal(c.unmatched, undefined);
+  assert.equal(readGoal("get in touch", { form: true }).goal, "form");
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
