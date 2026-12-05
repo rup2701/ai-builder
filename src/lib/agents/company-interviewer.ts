@@ -1,5 +1,7 @@
 import { importToCompanyBrief, isOwnSitePicture, useSitePictures, MAX_SITE_IMAGES, type Consent } from "@/lib/builder/import-to-company-brief";
 import type { ReadCompanyWebsite } from "@/lib/builder/read-website";
+import { answerAside, fallbackAside, isAside } from "./scout-asides";
+import type { Complete } from "./model-interviewer";
 import { validateCompanyBrief, type CompanyBriefT } from "@/lib/builder/company-brief";
 import { chooseDirection, describeDirection, directionForFont, fontsIn, iconStyleIn, linksIn, DEFAULT_DIRECTION } from "@/lib/builder/company-direction";
 import { describeBrand, type SiteBrand } from "@/lib/builder/site-brand";
@@ -419,7 +421,23 @@ export function partNamed(text: string): CompanyStep | null {
   return null;
 }
 
-export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
+/** What Scout knows from the read, in plain lines, for answering the owner's questions (scout-asides.ts). */
+export function factsLines(f: Facts, a: CompanyAnswers = {}): string {
+  return [
+    `Company: ${f.name}${f.kind ? ` (${f.kind})` : ""}`,
+    f.email ? `Email on the site: ${f.email}` : null,
+    f.phone ? `Phone on the site: ${f.phone}` : null,
+    f.booking ? `Booking link on the site: ${f.booking}` : null,
+    f.form ? "The site has a contact form." : null,
+    f.brand ? `The current site's look, as read from its styles: ${describeBrand(f.brand)}` : null,
+    f.pictures?.count ? `Pictures found: ${f.pictures.count}` : null,
+    f.pages?.length ? `Pages: ${f.pages.map((p) => p.title || p.path).slice(0, 12).join(", ")}` : null,
+    a.visitor_goal ? `First step chosen so far: ${goalLine(a)}` : null,
+  ].filter(Boolean).join("\n");
+}
+
+/** ask: the model that words answers to the owner's questions mid-interview; without it, Scout says why the question is asked. */
+export function makeCompanyInterviewer(read: ReadCompanyWebsite, ask?: { complete: Complete; model: string }): Interviewer {
   return {
     model: "company-reader",
     async turn(prev, raw, ctx) {
@@ -488,6 +506,19 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
           bot(question(part, facts, prior));
           return { state: s, usage: none };
         }
+      }
+      // A question back is answered first, and the same question is asked again: never taken as the answer, never skipped. With
+      // the model, it also says when the message answers the question too; without it, only a plain what/why/how question waits.
+      if (isAside(text) && (ask || /^(what|why|how|which|who|where|when)\b.*\?\s*$/i.test(text.trim()))) {
+        const asked = question(step, facts, prior);
+        const r = ask ? await answerAside(ask.complete, { siteName: facts.name, step, asked, facts: factsLines(facts, prior) }, text) : { aside: null, usage: null };
+        const usage = r.usage ? { model: ask!.model, ...r.usage } : none;
+        if (!r.aside?.alsoAnswer) {
+          const reply = r.aside?.reply ?? fallbackAside(step);
+          s = pushMsg(s, { kind: "bot", text: `${reply}\n\n${asked}`, question: asked });
+          return { state: s, usage };
+        }
+        bot(r.aside.reply);
       }
       const parsed = parseAnswer(step, text, facts, prior);
       if (!parsed.ok) { bot(parsed.again); return { state: s, usage: none }; }

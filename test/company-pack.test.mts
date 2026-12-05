@@ -701,3 +701,40 @@ await test("pictures for the build: downloaded to their paths; one that fails, o
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
+
+// RP, Dec 4: "what is 0.9 text?" was taken as the look answer and the interview moved on. A question is answered, then asked again.
+await test("a question back is answered and the same question is asked again; one that also answers moves on", async () => {
+  const brand = { heading: { found: "Satoshi", font: "Satoshi" as const }, body: null, labels: null, accent: "#126FFF", accentFrom: "named" as const, background: "#ffffff", dark: false };
+  const readBranded = async (): Promise<CompanyRead> => ({ ...(await read()), snap: { ...snap, brand } });
+  let system = "";
+  const complete = async (req: { system: string; user: string }) => {
+    system = req.system;
+    const also = /#122773/.test(req.user);
+    return { input: { reply: also ? "Yes, your blue #122773 can be the accent." : "Satoshi is the headline font your current site uses.", also_answer: also }, usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.0001 } };
+  };
+  const ai = makeCompanyInterviewer(readBranded, { complete: complete as never, model: "fast" });
+  const a = await ai.turn(start(), "larkfield.example");
+  const v = await answerAll(ai, a.state, ["yes", "skip", "yes", "expert but approachable"]);
+  const q = await ai.turn(v, "what is Satoshi?");
+  assert.equal(q.state.company?.step, "visual", "the question did not move the interview on");
+  assert.match(last(q.state), /^Satoshi is the headline font your current site uses\.\n\nNow the look\./);
+  assert.equal(q.usage.model, "fast");
+  assert.match(system, /Your last question to the owner was:[\s\S]*Now the look/);
+  assert.match(system, /Why you ask it: This sets the look/);
+  assert.match(system, /The current site's look, as read from its styles: Satoshi headlines/);
+  const both = await ai.turn(q.state, "can you use our blue, #122773?");
+  assert.notEqual(both.state.company?.step, "visual", "a question that also answers is read as the answer");
+  assert.equal(both.state.company?.answers?.brand_color, "#122773");
+  // Without the model, a plain what or why question still waits, with why the question is asked.
+  const plain = makeCompanyInterviewer(readBranded);
+  const w = await plain.turn(v, "why do you need this?");
+  assert.equal(w.state.company?.step, "visual");
+  assert.match(last(w.state), /^Good question\. This sets the look: colors, fonts and icon style\./);
+});
+
+await test("a size or a weight in the site's styles is never read as a font", async () => {
+  const { readBrand } = await import("../src/lib/builder/site-brand");
+  const b = readBrand(":root{--font-size-body:0.9rem;--body-font:0.9;--font-weight-heading:600;--font-heading:'Satoshi',sans-serif} body{font-family:0.9,Inter,sans-serif}");
+  assert.equal(b.heading?.found, "Satoshi");
+  assert.equal(b.body?.found, "Inter");
+});

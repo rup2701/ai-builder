@@ -52,6 +52,8 @@ function familyIn(value: string, varName?: string): string | null {
     const next = /^__(.+?)_[0-9a-f]{4,}$/i.exec(f);
     if (next) f = next[1].replace(/_/g, " ");
     if (!f || f.startsWith("var(") || GENERIC.test(f) || /fallback/i.test(f)) continue;
+    // A size, a weight or a line height is not a font: "0.9", "1.2rem", "600" (Dec 4: Scout said "0.9 text").
+    if (/^[\d.+-]/.test(f) || !/[a-z]{2}/i.test(f)) continue;
     // A self-hosted font's internal name: "satoshi_local", "Inter-Variable", "satoshi-regular" are Satoshi and Inter.
     f = f.replace(/[_-](local|variable|var|regular|medium|bold|webfont|vf|font)$/i, "");
     return /[_-]/.test(f) || f === f.toLowerCase() ? titleCase(f) : f;
@@ -91,7 +93,7 @@ const vivid = (h: string) => hexToOklch(h).c >= 0.08;
 export function readBrand(css: string): SiteBrand {
   const vars = readVars(css);
   const varFont = (re: RegExp) => {
-    for (const [name, values] of vars) if (re.test(name) && /font/i.test(name)) { const f = fontOf(values[0], vars); if (f) return f; }
+    for (const [name, values] of vars) if (re.test(name) && /font/i.test(name) && !/size|weight|height|spacing|style|scale|smooth/i.test(name)) { const f = fontOf(values[0], vars); if (f) return f; }
     return null;
   };
   const ruleValue = (selector: RegExp, prop: string) => {
