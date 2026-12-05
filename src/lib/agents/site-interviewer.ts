@@ -51,7 +51,7 @@ const SAVE_BRIEF: Tool = {
  * Every message Scout sends in the website interview comes through this tool (APP-45), so what it understood and what it
  * asks next arrive as separate fields and the Builder draws them apart. The model only words them; code checks and lays them out.
  */
-const REPLY: Tool = {
+export const REPLY: Tool = {
   name: "reply",
   description: "Send your message to the person. Use it for every message, except that the brief itself is saved with save_brief.",
   input_schema: {

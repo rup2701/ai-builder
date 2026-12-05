@@ -25,5 +25,7 @@ out += `export const SHOWCASE_LAYOUT_JSON = ${JSON.stringify(layout)};\n`;
 // The company pack's base look as values (look.json), for the company style tile: the same file every company build gets in its specs.
 const companyLook = JSON.stringify(JSON.parse(await read("company", "specs/look.json")), null, 2);
 out += `export const COMPANY_LOOK_JSON = ${JSON.stringify(companyLook)};\n`;
+// The company pack's interview guide: Scout holds the company interview from it after the read (company-chat.ts).
+out += `export const COMPANY_INTERVIEW_MD = ${JSON.stringify(await read("company", "interview.md"))};\n`;
 await writeFile(path.resolve("src/lib/builder/site-pack.generated.ts"), out);
 console.log(`Synced the site, product-showcase, local-business and company packs from ${runner}`);

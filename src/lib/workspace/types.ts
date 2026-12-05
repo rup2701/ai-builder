@@ -110,6 +110,12 @@ export type WorkspaceState = {
     /** The question asked now (company-interviewer.ts) and the answers so far, as code parsed them. */
     step?: CompanyStep;
     answers?: CompanyAnswers;
+    /** The answers as code checked them at the last review Scout showed (company-chat.ts): what save_brief saves. */
+    draft?: CompanyAnswers;
+    /** What was passed to the team as requests in this interview, so one request is filed once. */
+    requested?: string[];
+    /** false when the model could not open the interview: the code interview runs it to the end (company-chat.ts). */
+    chat?: boolean;
   };
 };
 
