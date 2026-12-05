@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { changeLimit, changesUsed, cleanInstruction, isMaking, isOpen, mergeWorkerUpdates, needsAnswer, siteIsLive, changeMsgs, MAX_REVISIONS } from "../src/lib/builder/site-change";
-import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, touchesPage, previewAnchor, repairInstruction, beforeFileFor, pickPreview, previewNote } from "../worker/site-change";
+import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, touchesPage, pageAnchor, previewAnchor, repairInstruction, beforeFileFor, pickPreview, previewNote } from "../worker/site-change";
 import { initialState } from "../src/lib/workspace/state";
 import type { WorkspaceState } from "../src/lib/workspace/types";
 
@@ -237,6 +237,17 @@ test("a wording change made in the content file (company and consulting sites) c
   assert.equal(touchesPage(["src/components/Footer.tsx"]), true);
   assert.equal(touchesPage(["e2e/edges.spec.ts", "AGENT_LOG.md"]), false, "tests and notes alone are not a change");
   assert.equal(plainFiles(["content/company.json"]), "the page text");
+});
+
+test("a section on another page: VIEW /services#closing is read as that page and section, never as a home page section", () => {
+  assert.equal(parseFinal("Done.\nVIEW: /services#closing").anchor, "/services#closing");
+  assert.equal(parseFinal("Done.\nVIEW: /about").anchor, "/about");
+  assert.equal(parseFinal("Done.\nVIEW: #closing").anchor, "closing");
+  assert.deepEqual(pageAnchor("/services#closing"), { path: "/services", section: "closing" });
+  assert.deepEqual(pageAnchor("/about"), { path: "/about", section: null });
+  assert.equal(pageAnchor("closing"), null);
+  // A page anchor is never compared with the home page's sections.
+  assert.deepEqual(pickPreview("/services#closing", { ids: ["closing"], count: 2, prints: ["a", "b"] }, { n: 0, count: 2, prints: ["a", "b"] }), { after: "after.jpg", before: null });
 });
 
 test("repairInstruction names the approved change, quotes the failures as output, and is capped", () => {

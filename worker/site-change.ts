@@ -23,10 +23,14 @@ export type ChangeResult = { ok: boolean; error?: string };
 
 // ---- small pure helpers (tested) ----
 
-/** The agent ends its last reply with "VIEW: #section-id", "VIEW: top" or, for a whole page, "VIEW: /about". Returns the plain sentence(s) and the anchor (no #; a page keeps its leading slash). */
+/**
+ * The agent ends its last reply with "VIEW: #section-id", "VIEW: top", for a whole page "VIEW: /about", or for a section on another
+ * page "VIEW: /services#closing". Returns the plain sentence(s) and the anchor (no # for a home section; a page keeps its leading
+ * slash, and its section follows a #).
+ */
 export function parseFinal(text: string): { summary: string; anchor: string } {
-  const m = /^\s*VIEW:\s*(?:#?([A-Za-z][\w-]*|top)|(\/[\w\-/]*))\s*$/im.exec(text);
-  const anchor = m ? (m[2] ?? (m[1].toLowerCase() === "top" ? "top" : m[1])) : "top";
+  const m = /^\s*VIEW:\s*(?:#?([A-Za-z][\w-]*|top)|(\/[\w\-/]*)(?:#([A-Za-z][\w-]*))?)\s*$/im.exec(text);
+  const anchor = m ? (m[2] ? `${m[2]}${m[3] ? `#${m[3]}` : ""}` : m[1].toLowerCase() === "top" ? "top" : m[1]) : "top";
   const whole = text.replace(/^\s*VIEW:.*$/gim, "").replace(/\s+/g, " ").trim();
   // Never end mid-sentence: cut at the last full stop inside the limit.
   const cut = whole.slice(0, 500);
@@ -136,8 +140,16 @@ export function repairInstruction(instruction: string, failures: string): string
 }
 
 /** Where a change is, in words the agent can act on: a section id, a page path, or the top of the home page. */
+/** A page anchor split into its path and the section on it ("/services#closing"), or null for a home page anchor. */
+export function pageAnchor(anchor: string): { path: string; section: string | null } | null {
+  if (!anchor.startsWith("/")) return null;
+  const [p, section] = anchor.split("#");
+  return { path: p || "/", section: section || null };
+}
+
 function placeOf(anchor: string): string {
-  if (anchor.startsWith("/")) return `the page ${anchor}`;
+  const page = pageAnchor(anchor);
+  if (page) return page.section ? `the section #${page.section} on the page ${page.path}` : `the page ${page.path}`;
   return anchor === "top" ? "the top of the home page" : `the section #${anchor}`;
 }
 
@@ -266,9 +278,9 @@ async function previewSnap(appDir: string, outDir: string, anchor: string, env: 
       await new Promise((r) => setTimeout(r, 500));
       up = await fetch(url).then((r) => r.ok, () => false);
     }
-    // A whole page (anchor "/about") is photographed at its own address, from the top.
-    const isPage = anchor.startsWith("/");
-    return up ? await snap(appDir, isPage ? `${url}${anchor}` : url, outDir, isPage ? "top" : anchor, env, isPage ? undefined : beforeManifest) : false;
+    // A page (anchor "/about") is photographed at its own address, from the top; a section on it ("/services#closing") by its id.
+    const page = pageAnchor(anchor);
+    return up ? await snap(appDir, page ? `${url}${page.path}` : url, outDir, page ? (page.section ?? "top") : anchor, env, page ? undefined : beforeManifest) : false;
   } finally {
     try {
       if (child.pid) process.kill(-child.pid, "SIGKILL");
@@ -538,7 +550,16 @@ export async function runSiteChange(db: Db, job: Job, env: NodeJS.ProcessEnv = p
       pick = { after: "after.jpg", before: beforeFileFor(anchor, beforeShots, afterShots) };
       after = await b64(path.join(afterDir, "after.jpg"));
     }
-    const before = after && pick.before ? await b64(path.join(beforeDir, pick.before)) : null;
+    let before = after && pick.before ? await b64(path.join(beforeDir, pick.before)) : null;
+    // A change on another page: its before picture is that page (or that section of it) on the live site, when the page is live
+    // already. A page the change made new has none.
+    const page = pageAnchor(anchor);
+    if (after && !before && page && wantPictures) {
+      const liveUrl = `${url.replace(/\/$/, "")}${page.path}`;
+      const live = await fetch(liveUrl, { redirect: "follow" }).then((r) => r.ok, () => false);
+      const pageBeforeDir = path.join(tmp, "page-before");
+      if (live && (await snap(appDir, liveUrl, pageBeforeDir, page.section ?? "top", cleanEnv).catch(() => false))) before = await b64(path.join(pageBeforeDir, "after.jpg"));
+    }
     const log = [
       ...(before ? [{ at: new Date().toISOString(), event: "snapshot", which: "before", anchor, mime: "image/jpeg", b64: before }] : []),
       ...(after ? [{ at: new Date().toISOString(), event: "snapshot", which: "after", anchor, mime: "image/jpeg", b64: after }] : []),
