@@ -7,7 +7,7 @@ import { chooseDirection, describeDirection, directionForFont, fontsIn, iconStyl
 import { describeBrand, type SiteBrand } from "@/lib/builder/site-brand";
 import { pushMsg } from "@/lib/workspace/state";
 import type { CompanyAnswers, CompanyStep, WorkspaceState } from "@/lib/workspace/types";
-import type { Interviewer } from "./interviewer";
+import type { Interviewer, TurnContext } from "./interviewer";
 import { saidPrivateTest } from "./local-interviewer";
 import { BOOKING_LINK_QUESTION, bookingLinkIn, goalLine, GOAL_WORDS, readBookingLink, readGoal, suggestedGoal } from "./company-goal";
 
@@ -112,7 +112,7 @@ const unquote = (t: string) => t.trim().replace(/^["'“‘]+|["'”’]+$/g, ""
 
 /** pictures: how many pictures the read found (not logos), and a few of their names to say back. */
 /** booking: a booking-service link (Calendly and the like) the read found on the site. */
-type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; booking?: string | null; form?: boolean; pages?: { path: string; title?: string }[]; brand?: SiteBrand | null; pictures?: { count: number; names: string[] } };
+export type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; booking?: string | null; form?: boolean; pages?: { path: string; title?: string }[]; brand?: SiteBrand | null; pictures?: { count: number; names: string[] } };
 
 /** The pages the read found, as paths and titles, so an owner's button can open one ("Browse Gallery" opens /gallery). */
 export function pagesOf(snap: unknown): { path: string; title?: string }[] {
@@ -160,10 +160,11 @@ function lookLine(a: CompanyAnswers): string {
 }
 
 /** The labelled summary the owner reviews before anything is saved. */
-function summary(f: Facts, a: CompanyAnswers): string {
+export function summary(f: Facts, a: CompanyAnswers): string {
   const lines = [`Here's the brief for ${f.name}:`, "", `- What you do: ${a.vertical ?? "(not given)"}`];
   if (a.serves?.length) lines.push(`- Your customers: ${list(a.serves)}`);
   lines.push(`- First step for visitors: ${goalLine(a)}`);
+  for (const n of a.goal_notes ?? []) lines.push(`  - ${n}`);
   if (a.contact_form) lines.push("- Contact form: on your contact page, messages come to your email");
   lines.push(`- Tone and style: ${a.tone ?? "professional and approachable (my default)"}`);
   lines.push(`- Visual design: ${lookLine(a)}`);
@@ -436,6 +437,76 @@ export function factsLines(f: Facts, a: CompanyAnswers = {}): string {
   ].filter(Boolean).join("\n");
 }
 
+
+type CompanyRead0 = NonNullable<WorkspaceState["company"]>;
+
+/** What the read found, as the facts the questions, the goal reader and the model's context use. */
+export function factsFor(read0: CompanyRead0): Facts {
+  const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; phone?: string; email?: string };
+  const snap = read0.snap as unknown as { emails?: string[]; phones?: string[]; linksSeen?: { href: string }[]; actions?: { url: string }[] };
+  return { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, form: Boolean((read0.snap as unknown as { contactForm?: unknown }).contactForm), pages: pagesOf(read0.snap), booking: bookingLinkIn([...(snap.actions ?? []).map((x) => x.url), ...(snap.linksSeen ?? []).map((x) => x.href)]), brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null, pictures: picturesFound(read0.snap) };
+}
+
+/** The suggested look when the owner keeps their current site's, in one line, for the model's context. */
+export const keptLookLine = (b: SiteBrand, a: CompanyAnswers = {}): string => lookLine({ ...a, ...keepSiteLook(b, a) });
+
+/**
+ * Makes and saves the brief from the answers: the site's own words by code, the owner's answers as onboarding and owner choices.
+ * Giving the link was the owner's word; an admin who said it is a private test gets a private brief. Throws nothing: a brief that
+ * cannot be made is said plainly in the chat.
+ */
+export function saveCompanyBrief(s: WorkspaceState, read0: CompanyRead0, answers: CompanyAnswers, ctx?: TurnContext): WorkspaceState {
+  const bot = (t: string) => (s = pushMsg(s, { kind: "bot", text: t }));
+  const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; address?: string; phone?: string; email?: string };
+  const snap = read0.snap as unknown as { emails?: string[] };
+  const userTexts = s.msgs.filter((m) => m.kind === "user").map((m) => (m as { text: string }).text);
+  const privateTest = Boolean(ctx?.isAdmin) && userTexts.some((t) => saidPrivateTest(t, t));
+  const consent: Consent = privateTest
+    ? { privateTest: true, by: ctx?.userEmail || "builder admin" }
+    : { ownerConfirmed: true, confirmedBy: ctx?.userEmail || "signed-in owner", quote: (read0.linkMessage ?? read0.url).slice(0, 400) };
+  try {
+    const given = {
+      vertical: answers.vertical ?? factsRaw.kind ?? "small company",
+      ...(answers.serves ? { serves: answers.serves } : {}),
+      ...(answers.visitor_goal ? { visitor_goal: answers.visitor_goal } : {}),
+      ...(answers.booking_url ? { booking_url: answers.booking_url } : {}),
+      ...(answers.contact_form ? { contact_form: true } : {}),
+      ...(answers.buttons?.length ? { buttons: answers.buttons } : {}),
+      ...(answers.tone ? { tone: answers.tone, tone_assumed: false } : {}),
+      ...(answers.brand_color ? { brand_color: answers.brand_color } : {}),
+      ...(answers.visual ? { visual: answers.visual } : {}),
+      ...(answers.icons ? { icons: answers.icons } : {}),
+      ...(answers.inspiration ? { inspiration: answers.inspiration } : {}),
+    };
+    const { siteName: _siteName, ...readerFacts } = factsRaw;
+    // An email the owner typed in an answer comes first, so it is the contact email and the main button can use it.
+    const readSnap = answers.contact_email ? { ...(read0.snap as object), emails: [answers.contact_email, ...(snap.emails ?? [])] } : read0.snap;
+    let { brief } = importToCompanyBrief(readSnap as never, consent, given, readerFacts);
+    // Pictures the owner said yes to: marked for use, each with the file the build finds it at, where it was on the old site.
+    if (answers.pictures === "all") brief = { ...brief, content: useSitePictures(brief.content) };
+    // The direction code chose, and the owner's own words, as owner choices on top of the base look.
+    const direction = answers.direction ?? chooseDirection({ visual: answers.visual, tone: answers.tone, vertical: answers.vertical }).direction;
+    const choices = [...brief.look.owner_choices];
+    if (answers.visual && !answers.keptSiteLook) choices.push({ part: "visual style", value: lookLine(answers), owner_words: answers.visual });
+    if (answers.inspiration?.length) choices.push({ part: "looks admired", value: `cues only, never their words or layout: ${answers.inspiration.join(", ")}`, owner_words: answers.inspiration.join(", ") });
+    if (answers.changes) choices.push({ part: "what to do differently", value: answers.changes, owner_words: answers.changes });
+    if (answers.goal_words) choices.push({ part: "first step for visitors", value: goalLine(answers), owner_words: answers.goal_words });
+    if (answers.pictures === "all") choices.push({ part: "pictures", value: "use the pictures from the current site (content.images with use: true), each on the page in its place and near the heading its note names", owner_words: "A yes to Scout's pictures question" });
+    if (answers.keptSiteLook) choices.push({ part: "kept from the current site", value: lookLine(answers), owner_words: answers.visual ?? "Sounds good (Scout proposed keeping the current look)" });
+    const v = validateCompanyBrief({ ...brief, look: { ...brief.look, direction, owner_choices: choices, ...(answers.fonts && Object.keys(answers.fonts).length ? { fonts: answers.fonts } : {}) } });
+    if (!v.ok) throw new Error(v.error);
+    brief = v.brief;
+    s = { ...s, phase: "summary", company: { ...read0, step: undefined, answers }, site: { brief: brief as unknown as Record<string, unknown> } };
+    bot(privateTest
+      ? `Saved as a private test: ${brief.content.name}. It will be built behind a login and never published. Press Build my site when you're ready.`
+      : `Saved. The brief for ${brief.content.name} is ready, with your words from your website and the look we agreed: ${lookLine(answers)}. You can read it next to this chat. Press Build my site when you're ready.`);
+    return s;
+  } catch (e) {
+    bot(`I could not make the brief: ${e instanceof Error ? e.message : "something went wrong"}`);
+    return s;
+  }
+}
+
 /** ask: the model that words answers to the owner's questions mid-interview; without it, Scout says why the question is asked. */
 export function makeCompanyInterviewer(read: ReadCompanyWebsite, ask?: { complete: Complete; model: string }): Interviewer {
   return {
@@ -493,9 +564,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite, ask?: { complet
         return { state: s, usage: none };
       }
 
-      const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; address?: string; phone?: string; email?: string };
-      const snap = read0.snap as unknown as { emails?: string[]; phones?: string[]; linksSeen?: { href: string }[]; actions?: { url: string }[] };
-      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, form: Boolean((read0.snap as unknown as { contactForm?: unknown }).contactForm), pages: pagesOf(read0.snap), booking: bookingLinkIn([...(snap.actions ?? []).map((x) => x.url), ...(snap.linksSeen ?? []).map((x) => x.href)]), brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null, pictures: picturesFound(read0.snap) };
+      const facts = factsFor(read0);
       const step = read0.step ?? "about";
       const prior = read0.answers ?? {};
       // At the review, naming a part asks that question again; once answered, the review comes back.
@@ -552,53 +621,8 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite, ask?: { complet
         return { state: s, usage: none, ...(asked ? { requests: [{ missing: "a way for visitors to get in touch", words: text.slice(0, 400) }] } : {}) };
       }
 
-      // All asked: make the brief. Giving the link was the owner's word; an admin who said it is a private test gets a private brief.
-      const userTexts = s.msgs.filter((m) => m.kind === "user").map((m) => (m as { text: string }).text);
-      const privateTest = Boolean(ctx?.isAdmin) && userTexts.some((t) => saidPrivateTest(t, t));
-      const consent: Consent = privateTest
-        ? { privateTest: true, by: ctx?.userEmail || "builder admin" }
-        : { ownerConfirmed: true, confirmedBy: ctx?.userEmail || "signed-in owner", quote: (read0.linkMessage ?? read0.url).slice(0, 400) };
-      try {
-        const given = {
-          vertical: answers.vertical ?? factsRaw.kind ?? "small company",
-          ...(answers.serves ? { serves: answers.serves } : {}),
-          ...(answers.visitor_goal ? { visitor_goal: answers.visitor_goal } : {}),
-          ...(answers.booking_url ? { booking_url: answers.booking_url } : {}),
-          ...(answers.contact_form ? { contact_form: true } : {}),
-          ...(answers.buttons?.length ? { buttons: answers.buttons } : {}),
-          ...(answers.tone ? { tone: answers.tone, tone_assumed: false } : {}),
-          ...(answers.brand_color ? { brand_color: answers.brand_color } : {}),
-          ...(answers.visual ? { visual: answers.visual } : {}),
-          ...(answers.icons ? { icons: answers.icons } : {}),
-          ...(answers.inspiration ? { inspiration: answers.inspiration } : {}),
-        };
-        const { siteName: _siteName, ...readerFacts } = factsRaw;
-        // An email the owner typed in an answer comes first, so it is the contact email and the main button can use it.
-        const readSnap = answers.contact_email ? { ...(read0.snap as object), emails: [answers.contact_email, ...(snap.emails ?? [])] } : read0.snap;
-        let { brief } = importToCompanyBrief(readSnap as never, consent, given, readerFacts);
-        // Pictures the owner said yes to: marked for use, each with the file the build finds it at, where it was on the old site.
-        if (answers.pictures === "all") brief = { ...brief, content: useSitePictures(brief.content) };
-        // The direction code chose, and the owner's own words, as owner choices on top of the base look.
-        const direction = answers.direction ?? chooseDirection({ visual: answers.visual, tone: answers.tone, vertical: answers.vertical }).direction;
-        const choices = [...brief.look.owner_choices];
-        if (answers.visual && !answers.keptSiteLook) choices.push({ part: "visual style", value: lookLine(answers), owner_words: answers.visual });
-        if (answers.inspiration?.length) choices.push({ part: "looks admired", value: `cues only, never their words or layout: ${answers.inspiration.join(", ")}`, owner_words: answers.inspiration.join(", ") });
-        if (answers.changes) choices.push({ part: "what to do differently", value: answers.changes, owner_words: answers.changes });
-        if (answers.goal_words) choices.push({ part: "first step for visitors", value: goalLine(answers), owner_words: answers.goal_words });
-        if (answers.pictures === "all") choices.push({ part: "pictures", value: "use the pictures from the current site (content.images with use: true), each on the page in its place and near the heading its note names", owner_words: "A yes to Scout's pictures question" });
-        if (answers.keptSiteLook) choices.push({ part: "kept from the current site", value: lookLine(answers), owner_words: answers.visual ?? "Sounds good (Scout proposed keeping the current look)" });
-        const v = validateCompanyBrief({ ...brief, look: { ...brief.look, direction, owner_choices: choices, ...(answers.fonts && Object.keys(answers.fonts).length ? { fonts: answers.fonts } : {}) } });
-        if (!v.ok) throw new Error(v.error);
-        brief = v.brief;
-        s = { ...s, phase: "summary", company: { ...read0, step: undefined, answers }, site: { brief: brief as unknown as Record<string, unknown> } };
-        bot(privateTest
-          ? `Saved as a private test: ${brief.content.name}. It will be built behind a login and never published. Press Build my site when you're ready.`
-          : `Saved. The brief for ${brief.content.name} is ready, with your words from your website and the look we agreed: ${lookLine(answers)}. You can read it next to this chat. Press Build my site when you're ready.`);
-        return { state: s, usage: none };
-      } catch (e) {
-        bot(`I could not make the brief: ${e instanceof Error ? e.message : "something went wrong"}`);
-        return { state: s, usage: none };
-      }
+      // All asked: make the brief.
+      return { state: saveCompanyBrief(s, read0, answers, ctx), usage: none };
     },
   };
 }
