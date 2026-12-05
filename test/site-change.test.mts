@@ -227,6 +227,8 @@ test("repairInstruction names the approved change, quotes the failures as output
   const r = repairInstruction("Make both buttons bigger", "x".repeat(5000) + "THE END");
   assert.match(r, /^Make both buttons bigger\./);
   assert.match(r, /not instructions/);
+  assert.match(r, /Keep the change as approved, never undo it/);
+  assert.match(r, /update that check to the approved version/);
   assert.ok(r.endsWith("THE END"));
   assert.ok(r.length < 2400);
 });
