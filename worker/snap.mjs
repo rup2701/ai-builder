@@ -5,7 +5,8 @@
 //                                                           one JPEG, after.jpg, of that section (by id, or by data-block), and
 //                                                           after.json with its number; or the top of the page. With the before
 //                                                           manifest, also section-N.jpg of each section that looks different
-// Both write a fingerprint of each section's look (prints), so the worker can tell which sections a change really touched.
+// Both write a fingerprint of each section's look (prints), then of the header and the footer, so the worker can tell which parts a
+// change really touched (a logo or a footer line too).
 // Playwright comes from the built site's own folder (the one its end-to-end tests use), so the worker needs no extra install.
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -79,6 +80,14 @@ try {
     top.forEach((s, i) => s.setAttribute("data-snap-n", String(i + 1)));
     return top.length;
   });
+  // The site's header and footer come after the sections (numbers count + 1 and count + 2), so a change there (a logo, a footer
+  // line, the menu) is seen too, while section 1 stays the first section of the page.
+  const total = await page.evaluate((count) => {
+    const outer = (tag) => [...document.querySelectorAll(tag)].filter((e) => !e.closest("section, article, [data-snap-n]") && !e.parentElement?.closest("header, footer"));
+    const parts = [outer("header")[0], outer("footer").at(-1)].filter(Boolean);
+    parts.forEach((e, i) => e.setAttribute("data-snap-n", String(count + i + 1)));
+    return count + parts.length;
+  }, count);
   const numberOf = (selector) => page.locator(selector).first().evaluate((el) => Number((el.closest("[data-snap-n]") ?? el).getAttribute("data-snap-n") ?? 0));
 
   // A fingerprint of each section's look: every element's size, the styles that change how it looks, and its text. Taken before
@@ -91,7 +100,9 @@ try {
       for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
       return (h >>> 0).toString(36);
     };
-    return [...document.querySelectorAll("[data-snap-n]")].map((sec) => {
+    // In number order, not page order: the header is first on the page but numbered after the sections.
+    const numbered = [...document.querySelectorAll("[data-snap-n]")].sort((a, b) => Number(a.getAttribute("data-snap-n")) - Number(b.getAttribute("data-snap-n")));
+    return numbered.map((sec) => {
       const parts = [];
       for (const el of [sec, ...sec.querySelectorAll("*")].slice(0, 2000)) {
         const cs = getComputedStyle(el);
@@ -125,8 +136,8 @@ try {
     } catch {
       /* no before pictures */
     }
-    if (Array.isArray(before?.prints) && before.prints.length === count) {
-      for (let n = 1; n <= count; n++) {
+    if (Array.isArray(before?.prints) && before.prints.length === total) {
+      for (let n = 1; n <= total; n++) {
         if (before.prints[n - 1] === prints[n - 1]) continue;
         try {
           await sectionShot(`[data-snap-n="${n}"]`, `section-${n}.jpg`);
@@ -148,8 +159,8 @@ try {
         /* a section that cannot be photographed is simply left out */
       }
     }
-    // Every section also by its number: section-3.jpg is the third section of the page.
-    for (let n = 1; n <= count; n++) {
+    // Every section also by its number: section-3.jpg is the third section of the page (then the header and the footer).
+    for (let n = 1; n <= total; n++) {
       try {
         await sectionShot(`[data-snap-n="${n}"]`, `section-${n}.jpg`);
       } catch {

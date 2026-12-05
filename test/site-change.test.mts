@@ -223,6 +223,15 @@ test("parseVerify: pass, change failure, and everything else is a system problem
   assert.equal((parseVerify("VERIFY {not json", 3) as { kind: string }).kind, "system");
 });
 
+test("pickPreview: a change only in the footer (a logo) shows the footer, numbered after the sections, not no difference", () => {
+  // Two sections, then the header (3) and the footer (4), as worker/snap.mjs numbers them.
+  const before = { ids: ["hero"], count: 2, prints: ["a", "b", "h", "f"] };
+  const after = { n: 0, count: 2, prints: ["a", "b", "h", "F"] };
+  assert.deepEqual(pickPreview("top", before, after), { after: "section-4.jpg", before: "section-4.jpg", touched: 1 });
+  // A before taken by the old script (sections only) does not line up: the agent's VIEW line decides, as before.
+  assert.equal(pickPreview("top", { ids: [], count: 2, prints: ["a", "b"] }, after).after, "after.jpg");
+});
+
 test("repairInstruction names the approved change, quotes the failures as output, and is capped", () => {
   const r = repairInstruction("Make both buttons bigger", "x".repeat(5000) + "THE END");
   assert.match(r, /^Make both buttons bigger\./);
