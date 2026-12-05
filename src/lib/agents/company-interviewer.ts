@@ -110,7 +110,13 @@ const unquote = (t: string) => t.trim().replace(/^["'“‘]+|["'”’]+$/g, ""
 
 /** pictures: how many pictures the read found (not logos), and a few of their names to say back. */
 /** booking: a booking-service link (Calendly and the like) the read found on the site. */
-type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; booking?: string | null; form?: boolean; brand?: SiteBrand | null; pictures?: { count: number; names: string[] } };
+type Facts = { name: string; kind?: string; email?: string | null; phone?: string | null; booking?: string | null; form?: boolean; pages?: { path: string; title?: string }[]; brand?: SiteBrand | null; pictures?: { count: number; names: string[] } };
+
+/** The pages the read found, as paths and titles, so an owner's button can open one ("Browse Gallery" opens /gallery). */
+export function pagesOf(snap: unknown): { path: string; title?: string }[] {
+  const pages = ((snap as { pages?: { url: string; title?: string }[] } | null)?.pages ?? []);
+  return pages.flatMap((p) => { try { return [{ path: new URL(p.url).pathname.replace(/\/+$/, "") || "/", ...(p.title ? { title: p.title.slice(0, 80) } : {}) }]; } catch { return []; } });
+}
 
 /** The pictures the read found, counted and named from their alt text, for the pictures question. */
 export function picturesFound(snap: unknown): { count: number; names: string[] } {
@@ -307,6 +313,7 @@ export function parseAnswer(step: CompanyStep, raw: string, f: Facts, a: Company
           ...(g.booking_url ? { booking_url: g.booking_url } : {}),
           ...(g.contact_email ? { contact_email: g.contact_email } : {}),
           goal_words: text.slice(0, 400),
+          ...(g.buttons ? { buttons: g.buttons } : {}),
           goal_notes: [...g.notes, ...(g.unmatched ? [`I couldn't turn "${unquote(text).slice(0, 80)}" into a button I can make yet, so for now visitors will be invited to ${GOAL_WORDS[g.goal]}. I've kept your words in the brief and passed them to the Appnomics team as a request.`] : [])],
         },
       };
@@ -470,7 +477,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
 
       const factsRaw = (read0.facts ?? {}) as { name?: string; siteName?: string; kind?: string; address?: string; phone?: string; email?: string };
       const snap = read0.snap as unknown as { emails?: string[]; phones?: string[]; linksSeen?: { href: string }[]; actions?: { url: string }[] };
-      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, form: Boolean((read0.snap as unknown as { contactForm?: unknown }).contactForm), booking: bookingLinkIn([...(snap.actions ?? []).map((x) => x.url), ...(snap.linksSeen ?? []).map((x) => x.href)]), brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null, pictures: picturesFound(read0.snap) };
+      const facts: Facts = { name: factsRaw.siteName || factsRaw.name || host(read0.url), kind: factsRaw.kind, email: snap.emails?.[0] ?? factsRaw.email ?? null, phone: snap.phones?.[0] ?? factsRaw.phone ?? null, form: Boolean((read0.snap as unknown as { contactForm?: unknown }).contactForm), pages: pagesOf(read0.snap), booking: bookingLinkIn([...(snap.actions ?? []).map((x) => x.url), ...(snap.linksSeen ?? []).map((x) => x.href)]), brand: (read0.snap as unknown as { brand?: SiteBrand | null }).brand ?? null, pictures: picturesFound(read0.snap) };
       const step = read0.step ?? "about";
       const prior = read0.answers ?? {};
       // At the review, naming a part asks that question again; once answered, the review comes back.
@@ -527,6 +534,7 @@ export function makeCompanyInterviewer(read: ReadCompanyWebsite): Interviewer {
           ...(answers.visitor_goal ? { visitor_goal: answers.visitor_goal } : {}),
           ...(answers.booking_url ? { booking_url: answers.booking_url } : {}),
           ...(answers.contact_form ? { contact_form: true } : {}),
+          ...(answers.buttons?.length ? { buttons: answers.buttons } : {}),
           ...(answers.tone ? { tone: answers.tone, tone_assumed: false } : {}),
           ...(answers.brand_color ? { brand_color: answers.brand_color } : {}),
           ...(answers.visual ? { visual: answers.visual } : {}),

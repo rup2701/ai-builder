@@ -24,3 +24,12 @@ const faq = brief.content.sections.find((s) => /FAQ/.test(s.heading));
 assert.equal(faq?.shape?.kind, "accordion", "the FAQ reaches the brief as an accordion");
 assert.equal(brief.content.contact.form?.submit, "Send now", "the form reaches the brief");
 console.log("PASS the saved site read keeps the shapes and the contact form all the way to the brief");
+
+// The owner's buttons reach the brief, labels word for word.
+{
+  const buttons = [{ label: "Browse Gallery", page: "/gallery" }, { label: "Contact Us", goal: "form" as const }];
+  const { brief: b } = importToCompanyBrief(JSON.parse(JSON.stringify(kept)), { privateTest: true, by: "test" }, { vertical: "app studio", visitor_goal: "form", contact_form: true, buttons });
+  assert.deepEqual(b.onboarding.buttons, buttons);
+  assert.deepEqual(importToCompanyBrief(JSON.parse(JSON.stringify(kept)), { privateTest: true, by: "test" }, { vertical: "app studio" }).brief.onboarding.buttons, [], "no buttons named: none");
+  console.log("PASS the owner's buttons reach the brief");
+}
