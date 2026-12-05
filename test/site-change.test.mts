@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { changeLimit, changesUsed, cleanInstruction, isMaking, isOpen, mergeWorkerUpdates, needsAnswer, siteIsLive, changeMsgs, MAX_REVISIONS } from "../src/lib/builder/site-change";
-import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, previewAnchor, repairInstruction, beforeFileFor, pickPreview, previewNote } from "../worker/site-change";
+import { formatTimings, instructionFor, isPlainSummary, lastFinal, ownerSummary, parseFinal, parseVerify, patchChangeMsg, plainFiles, touchesPage, previewAnchor, repairInstruction, beforeFileFor, pickPreview, previewNote } from "../worker/site-change";
 import { initialState } from "../src/lib/workspace/state";
 import type { WorkspaceState } from "../src/lib/workspace/types";
 
@@ -230,6 +230,13 @@ test("pickPreview: a change only in the footer (a logo) shows the footer, number
   assert.deepEqual(pickPreview("top", before, after), { after: "section-4.jpg", before: "section-4.jpg", touched: 1 });
   // A before taken by the old script (sections only) does not line up: the agent's VIEW line decides, as before.
   assert.equal(pickPreview("top", { ids: [], count: 2, prints: ["a", "b"] }, after).after, "after.jpg");
+});
+
+test("a wording change made in the content file (company and consulting sites) counts as a change to the page", () => {
+  assert.equal(touchesPage(["content/company.json", "AGENT_LOG.md"]), true);
+  assert.equal(touchesPage(["src/components/Footer.tsx"]), true);
+  assert.equal(touchesPage(["e2e/edges.spec.ts", "AGENT_LOG.md"]), false, "tests and notes alone are not a change");
+  assert.equal(plainFiles(["content/company.json"]), "the page text");
 });
 
 test("repairInstruction names the approved change, quotes the failures as output, and is capped", () => {
