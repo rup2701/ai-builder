@@ -63,7 +63,9 @@ export const MAX_LINE_CHARS = 3000;
 /** Lines up to this size are kept as before; longer ones must have no text blocks inside them. */
 const SHORT_LINE_CHARS = 400;
 const TEXT_BLOCKS = "p,li,div,h1,h2,h3,h4,h5,td,th,address";
-const MAX_IMAGES = 30;
+/** Pictures kept from one page (a gallery page has dozens), and from the whole site. A company's gallery is its work: GCS had 28 on one page. */
+const MAX_IMAGES = 60;
+const MAX_SITE_PICTURES = 120;
 const SOCIAL: [string, RegExp][] = [
   ["instagram", /(^|\.)instagram\.com$/],
   ["facebook", /(^|\.)facebook\.com$/],
@@ -348,7 +350,7 @@ export async function crawlSite(raw: string, deps: FetchDeps = {}): Promise<Site
     // Only the home page's own buttons: other pages repeat the menu bar.
     actions: first.actions,
     structured: pages.flatMap((p) => p.structured).slice(0, 4),
-    images: uniq(pages.flatMap((p) => p.images), (x) => x.src).slice(0, MAX_IMAGES),
+    images: uniq(pages.flatMap((p) => p.images), (x) => x.src).slice(0, MAX_SITE_PICTURES),
     signup: pages.some((p) => p.signup),
     contactForm: pages.map((p) => p.form).filter((f): f is SiteForm => !!f).sort((a, b) => Number(!/contact|get-in-touch|enquir|inquir/i.test(a.page)) - Number(!/contact|get-in-touch|enquir|inquir/i.test(b.page)))[0] ?? null,
     linksSeen: uniq(first.links, (x) => x.href).slice(0, 60).map((l) => {

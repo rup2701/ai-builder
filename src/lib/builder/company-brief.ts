@@ -126,7 +126,7 @@ export const CompanyContent = z.object({
     place: z.string().max(60).optional(),
     /** Stock the owner chose: the licence and the credit shown under it. */
     license: z.string().max(120).optional(), credit: z.string().max(120).optional(),
-  }).refine((i) => i.role !== "stock" || !i.use || (Boolean(i.license) && Boolean(i.credit)), { message: "a stock picture in use needs its licence and a credit" })).max(40),
+  }).refine((i) => i.role !== "stock" || !i.use || (Boolean(i.license) && Boolean(i.credit)), { message: "a stock picture in use needs its licence and a credit" })).max(120),
 });
 export type CompanyContentT = z.infer<typeof CompanyContent>;
 
