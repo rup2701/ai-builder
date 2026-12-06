@@ -316,7 +316,8 @@ export function fairShare<T>(list: T[], max: number, group: (x: T) => string, on
 
 /** The most of each part a company brief holds (company-brief.ts). A big site can give more; the rest is listed as dropped, never cut silently. */
 /** Pictures kept from a site: enough for a portfolio page, under the brief's limit of 40. */
-export const MAX_SITE_IMAGES = 24;
+/** The pictures a company brief keeps from the site: enough for a full gallery (24 cut General Creative Services' gallery short). */
+export const MAX_SITE_IMAGES = 100;
 export const LIMITS = { pages: 20, pageChars: 50_000, paragraphChars: 4000, sections: 60, paragraphs: 30, items: 40, people: 40, groupPeople: 60, groups: 20, contactSections: 10, hours: 14, socials: 10, roles: 40 } as const;
 
 /** The longest a name (a card, a person, a group) and a heading may be in the brief (company-brief.ts). */

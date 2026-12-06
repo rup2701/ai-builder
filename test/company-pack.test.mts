@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fitLengths, importToCompanyBrief, mapPages, tokens, useSitePictures } from "../src/lib/builder/import-to-company-brief";
+import { fitLengths, importToCompanyBrief, mapPages, tokens, useSitePictures, MAX_SITE_IMAGES } from "../src/lib/builder/import-to-company-brief";
 import { validateCompanyBrief } from "../src/lib/builder/company-brief";
 import { companyPicturesWanted, fetchCompanyPictures, withoutPictures } from "../src/lib/builder/company-pictures";
 import { makeCompanyInterviewer, linkIn, colorIn, picturesFound, COMPANY_ASK_LINK, COMPANY_NO_SITE } from "../src/lib/agents/company-interviewer";
@@ -305,6 +305,12 @@ async function answerAll(ai: ReturnType<typeof makeCompanyInterviewer>, s: Works
   for (const a of answers) s = (await ai.turn(s, a, ctx)).state;
   return s;
 }
+
+await test("a gallery page keeps all its pictures, and the brief keeps a full gallery (General Creative Services had 28 on one page)", () => {
+  const imgs = Array.from({ length: 45 }, (_, i) => `<h2>Project ${i + 1}</h2><img src="https://images.example/p${i + 1}.jpg" alt="Drawing ${i + 1}">`).join("");
+  assert.equal(extractPage(`<html><body>${imgs}</body></html>`, "https://gcs.example/gallery").images.length, 45);
+  assert.ok(MAX_SITE_IMAGES >= 60, "the brief keeps enough pictures for a gallery");
+});
 
 await test("company flow: a link is read, the owner sees what was found, and the first question follows; nobody is asked if it is their site", async () => {
   const ai = makeCompanyInterviewer(read);
